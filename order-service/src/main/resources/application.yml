@@ -1,0 +1,49 @@
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: order-service
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:order-service/.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:orderdb}
+    username: ${DB_USER:order_user}
+    password: ${DB_PASSWORD:order_pass}
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      # Etapa 1: "update" por praticidade. Em produção, use Flyway/Liquibase + "validate".
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc.time_zone: UTC
+        # evita N+1 ao carregar itens/produtos sem quebrar a paginação
+        default_batch_fetch_size: 50
+  data:
+    web:
+      pageable:
+        default-page-size: 20
+        max-page-size: 100
+
+security:
+  jwt:
+    # OBRIGATÓRIO (>= 32 caracteres). Sem valor padrão de propósito.
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:order-service}
+    access-token-ttl: ${JWT_ACCESS_TTL:15m}
+    refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+
+app:
+  # Opcional: cria um ADMIN no startup se ambos estiverem definidos
+  bootstrap-admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}

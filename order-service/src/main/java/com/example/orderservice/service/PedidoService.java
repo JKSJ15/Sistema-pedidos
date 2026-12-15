@@ -1,0 +1,124 @@
+package com.example.orderservice.service;
+
+import com.example.orderservice.domain.ItemPedido;
+import com.example.orderservice.domain.Pedido;
+import com.example.orderservice.domain.Produto;
+import com.example.orderservice.domain.StatusPedido;
+import com.example.orderservice.dto.ItemPedidoRequest;
+import com.example.orderservice.dto.PedidoRequest;
+import com.example.orderservice.dto.PedidoResponse;
+import com.example.orderservice.exception.InsufficientStockException;
+import com.example.orderservice.exception.InvalidOrderStatusException;
+import com.example.orderservice.exception.ResourceNotFoundException;
+import com.example.orderservice.repository.PedidoRepository;
+import com.example.orderservice.repository.ProdutoRepository;
+import com.example.orderservice.repository.UsuarioRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class PedidoService {
+
+    private final PedidoRepository pedidoRepository;
+    private final ProdutoRepository produtoRepository;
+    private final UsuarioRepository usuarioRepository;
+
+    @Transactional
+    public PedidoResponse criar(UUID usuarioId, PedidoRequest request) {
+        Map<UUID, Integer> quantidades = request.itens().stream()
+                .collect(Collectors.toMap(
+                        ItemPedidoRequest::produtoId,
+                        ItemPedidoRequest::quantidade,
+                        Integer::sum,
+                        LinkedHashMap::new));
+
+        Map<UUID, Produto> produtos = produtoRepository
+                .findAtivosByIdInForUpdate(quantidades.keySet()).stream()
+                .collect(Collectors.toMap(Produto::getId, Function.identity()));
+
+        Pedido pedido = Pedido.builder()
+                .usuario(usuarioRepository.getReferenceById(usuarioId))
+                .status(StatusPedido.PENDENTE)
+                .build();
+
+        BigDecimal total = BigDecimal.ZERO;
+
+        for (Map.Entry<UUID, Integer> entry : quantidades.entrySet()) {
+            Produto produto = produtos.get(entry.getKey());
+            if (produto == null) {
+                throw new ResourceNotFoundException("Produto não encontrado ou inativo: " + entry.getKey());
+            }
+
+            int solicitado = entry.getValue();
+            if (produto.getQuantidadeEstoque() < solicitado) {
+                throw new InsufficientStockException(produto.getNome(), produto.getQuantidadeEstoque(), solicitado);
+            }
+            produto.setQuantidadeEstoque(produto.getQuantidadeEstoque() - solicitado);
+
+            pedido.adicionarItem(ItemPedido.builder()
+                    .produto(produto)
+                    .quantidade(solicitado)
+                    .precoUnitario(produto.getPreco())
+                    .build());
+
+            total = total.add(produto.getPreco().multiply(BigDecimal.valueOf(solicitado)));
+        }
+
+        pedido.setValorTotal(total);
+        pedidoRepository.save(pedido);
+        return PedidoResponse.from(pedido);
+    }
+
+    @Transactional
+    public PedidoResponse cancelar(UUID pedidoId, UUID usuarioId) {
+        Pedido pedido = pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
+
+        if (pedido.getStatus() != StatusPedido.PENDENTE) {
+            throw new InvalidOrderStatusException(
+                    "Apenas pedidos PENDENTES podem ser cancelados (status atual: " + pedido.getStatus() + ")");
+        }
+
+        List<UUID> produtoIds = pedido.getItens().stream()
+                .map(item -> item.getProduto().getId())
+                .distinct()
+                .toList();
+
+        Map<UUID, Produto> produtosLocked = produtoRepository.findAllByIdInForUpdate(produtoIds).stream()
+                .collect(Collectors.toMap(Produto::getId, Function.identity()));
+
+        for (ItemPedido item : pedido.getItens()) {
+            Produto produto = produtosLocked.get(item.getProduto().getId());
+            if (produto != null) {
+                produto.setQuantidadeEstoque(produto.getQuantidadeEstoque() + item.getQuantidade());
+            }
+        }
+
+        pedido.setStatus(StatusPedido.CANCELADO);
+        return PedidoResponse.from(pedido);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PedidoResponse> listarDoUsuario(UUID usuarioId, Pageable pageable) {
+        return pedidoRepository.findByUsuarioId(usuarioId, pageable).map(PedidoResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public PedidoResponse buscarDoUsuario(UUID pedidoId, UUID usuarioId) {
+        return pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)
+                .map(PedidoResponse::from)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
+    }
+}

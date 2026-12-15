@@ -1,0 +1,20 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "OrderServiceApplication",
+            "request": "launch",
+            "mainClass": "com.example.orderservice.OrderServiceApplication",
+            "projectName": "com.example-order-service"
+        },
+        {
+            "type": "java",
+            "name": "OrderServiceApplication",
+            "request": "launch",
+            "mainClass": "com.example.orderservice.OrderServiceApplication",
+            "projectName": "order-service",
+            "envFile": "${workspaceFolder}/.env"
+        }
+    ]
+}
