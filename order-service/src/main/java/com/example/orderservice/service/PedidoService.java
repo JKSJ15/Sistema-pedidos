@@ -9,6 +9,7 @@ import com.example.orderservice.dto.PedidoRequest;
 import com.example.orderservice.dto.PedidoResponse;
 import com.example.orderservice.exception.InsufficientStockException;
 import com.example.orderservice.exception.InvalidOrderStatusException;
+import com.example.orderservice.exception.OrderTimeBeforeOneDayException;
 import com.example.orderservice.exception.ResourceNotFoundException;
 import com.example.orderservice.repository.PedidoRepository;
 import com.example.orderservice.repository.ProdutoRepository;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,6 +91,9 @@ public class PedidoService {
         if (pedido.getStatus() != StatusPedido.PENDENTE) {
             throw new InvalidOrderStatusException(
                     "Apenas pedidos PENDENTES podem ser cancelados (status atual: " + pedido.getStatus() + ")");
+        }
+        if (pedido.getCriadoEm().plusDays(1).isBefore(LocalDateTime.now())) {
+            throw new OrderTimeBeforeOneDayException("Pedidos só podem ser cancelados dentro de 24 horas após a criação");
         }
 
         List<UUID> produtoIds = pedido.getItens().stream()

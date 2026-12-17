@@ -5,6 +5,7 @@ import com.example.orderservice.exception.EmailAlreadyExistsException;
 import com.example.orderservice.exception.InsufficientStockException;
 import com.example.orderservice.exception.InvalidOrderStatusException;
 import com.example.orderservice.exception.InvalidRefreshTokenException;
+import com.example.orderservice.exception.OrderTimeBeforeOneDayException;
 import com.example.orderservice.exception.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -53,7 +54,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             EmailAlreadyExistsException.class,
             InsufficientStockException.class,
-            InvalidOrderStatusException.class
+            InvalidOrderStatusException.class,
+            OrderTimeBeforeOneDayException.class
     })
     public ResponseEntity<ApiError> handleConflict(RuntimeException ex, HttpServletRequest req) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), req, null);
