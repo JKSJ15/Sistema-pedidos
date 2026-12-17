@@ -1,0 +1,56 @@
+server:
+  port: ${SERVER_PORT:8081}
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: payment-service
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:jakson123}
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      # Em produção: Flyway/Liquibase + "validate"
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc.time_zone: UTC
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:guest}}
+    listener:
+      simple:
+        # falhou após as tentativas -> vai para a DLQ (não fica em loop infinito)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2.0
+
+app:
+  messaging:
+    exchange: ${RABBITMQ_EXCHANGE:orders.exchange}
+    order-created-queue: ${RABBITMQ_ORDER_CREATED_QUEUE:payment.order-created.queue}
+    order-created-routing-key: ${RABBITMQ_ORDER_CREATED_RK:order.created}
+    payment-completed-routing-key: ${RABBITMQ_PAYMENT_COMPLETED_RK:payment.completed}
+    dead-letter-exchange: ${RABBITMQ_DLX:payment.dlx}
+    order-created-dlq: ${RABBITMQ_ORDER_CREATED_DLQ:payment.order-created.dlq}
+  pix:
+    # Dados do recebedor usados no payload Pix SIMULADO
+    chave: ${PIX_CHAVE:pagamentos@sistema-pedidos.example}
+    recebedor-nome: ${PIX_RECEBEDOR_NOME:SISTEMA PEDIDOS}
+    recebedor-cidade: ${PIX_RECEBEDOR_CIDADE:RECIFE}

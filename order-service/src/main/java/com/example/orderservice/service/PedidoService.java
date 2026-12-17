@@ -1,10 +1,12 @@
 package com.example.orderservice.service;
 
+import com.example.orderservice.config.RabbitMQConfig;
 import com.example.orderservice.domain.ItemPedido;
 import com.example.orderservice.domain.Pedido;
 import com.example.orderservice.domain.Produto;
 import com.example.orderservice.domain.StatusPedido;
 import com.example.orderservice.dto.ItemPedidoRequest;
+import com.example.orderservice.dto.OrderCreatedEvent;
 import com.example.orderservice.dto.PedidoRequest;
 import com.example.orderservice.dto.PedidoResponse;
 import com.example.orderservice.exception.InsufficientStockException;
@@ -15,6 +17,8 @@ import com.example.orderservice.repository.PedidoRepository;
 import com.example.orderservice.repository.ProdutoRepository;
 import com.example.orderservice.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,6 +40,7 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final ProdutoRepository produtoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final RabbitTemplate rabbitTemplate;
 
     @Transactional
     public PedidoResponse criar(UUID usuarioId, PedidoRequest request) {
@@ -81,6 +86,16 @@ public class PedidoService {
 
         pedido.setValorTotal(total);
         pedidoRepository.save(pedido);
+        rabbitTemplate.convertAndSend(
+        RabbitMQConfig.EXCHANGE,
+        RabbitMQConfig.ORDER_CREATED_RK,
+        new OrderCreatedEvent(
+                pedido.getId(),
+                pedido.getUsuario().getId(),
+                pedido.getValorTotal(),
+                pedido.getPaymentMethod().name()
+        )
+        );
         return PedidoResponse.from(pedido);
     }
 

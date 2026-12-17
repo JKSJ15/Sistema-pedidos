@@ -6,6 +6,11 @@ server:
     include-binding-errors: never
 
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:guest}}
   config:
     import:
       - optional:file:.env[.properties]
