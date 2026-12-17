@@ -6,16 +6,14 @@ server:
     include-binding-errors: never
 
 spring:
-  application:
-    name: order-service
   config:
     import:
       - optional:file:.env[.properties]
-      - optional:file:order-service/.env[.properties]
+      - optional:file:../.env[.properties]
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:orderdb}
-    username: ${DB_USER:order_user}
-    password: ${DB_PASSWORD:order_pass}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
+    username: ${DB_USER:pedidos_user}
+    password: ${DB_PASSWORD:nova_senha_segura}
   jpa:
     open-in-view: false
     show-sql: false
