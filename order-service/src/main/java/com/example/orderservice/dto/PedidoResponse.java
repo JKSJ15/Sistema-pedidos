@@ -1,5 +1,6 @@
 package com.example.orderservice.dto;
 
+import com.example.orderservice.domain.PaymentMethod;
 import com.example.orderservice.domain.Pedido;
 import com.example.orderservice.domain.StatusPedido;
 
@@ -13,7 +14,8 @@ public record PedidoResponse(
         StatusPedido status,
         BigDecimal valorTotal,
         LocalDateTime criadoEm,
-        List<ItemPedidoResponse> itens
+        List<ItemPedidoResponse> itens,
+        PaymentMethod metodoPagamento
 ) {
     public static PedidoResponse from(Pedido p) {
         return new PedidoResponse(
@@ -21,6 +23,7 @@ public record PedidoResponse(
                 p.getStatus(),
                 p.getValorTotal(),
                 p.getCriadoEm(),
-                p.getItens().stream().map(ItemPedidoResponse::from).toList());
+                p.getItens().stream().map(ItemPedidoResponse::from).toList(),
+                p.getPaymentMethod());
     }
 }

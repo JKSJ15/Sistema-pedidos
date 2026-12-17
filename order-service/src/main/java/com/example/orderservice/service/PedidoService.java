@@ -53,6 +53,7 @@ public class PedidoService {
         Pedido pedido = Pedido.builder()
                 .usuario(usuarioRepository.getReferenceById(usuarioId))
                 .status(StatusPedido.PENDENTE)
+                .paymentMethod(request.metodoPagamento())
                 .build();
 
         BigDecimal total = BigDecimal.ZERO;

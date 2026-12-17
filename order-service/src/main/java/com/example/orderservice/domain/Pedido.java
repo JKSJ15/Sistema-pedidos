@@ -37,6 +37,10 @@ public class Pedido {
     @Column(nullable = false, length = 20)
     private StatusPedido status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private PaymentMethod paymentMethod;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime criadoEm;
 
