@@ -142,4 +142,40 @@ public class PedidoService {
                 .map(PedidoResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
     }
+    @Transactional
+    public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
+        Pedido pedido = pedidoRepository.findById(pedidoId)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + pedidoId));
+
+        // Idempotência: se o pedido já saiu de PENDENTE (ex: reentrega do RabbitMQ), ignora
+        if (pedido.getStatus() != StatusPedido.PENDENTE) {
+            return;
+        }
+
+        if ("APROVADO".equalsIgnoreCase(statusPagamento)) {
+            pedido.setStatus(StatusPedido.PAGO);
+            return;
+        }
+
+        if ("RECUSADO".equalsIgnoreCase(statusPagamento)) {
+            // Estorna o estoque usando o mesmo lock do método cancelar()
+            List<UUID> produtoIds = pedido.getItens().stream()
+                    .map(item -> item.getProduto().getId())
+                    .distinct()
+                    .toList();
+
+            Map<UUID, Produto> produtosLocked = produtoRepository.findAllByIdInForUpdate(produtoIds).stream()
+                    .collect(Collectors.toMap(Produto::getId, Function.identity()));
+
+            for (ItemPedido item : pedido.getItens()) {
+                Produto produto = produtosLocked.get(item.getProduto().getId());
+                if (produto != null) {
+                    produto.setQuantidadeEstoque(produto.getQuantidadeEstoque() + item.getQuantidade());
+                }
+            }
+
+            pedido.setStatus(StatusPedido.CANCELADO);
+            return;
+        }
+    }
 }
