@@ -37,6 +37,10 @@ public class AuthService {
                 .nome(request.nome().trim())
                 .email(email)
                 .senha(passwordEncoder.encode(request.senha()))
+                .pedidosTotais(0)
+                .pedidosPendentes(0)
+                .pedidosPagos(0)
+                .pedidosCancelados(0)
                 .role(Role.ROLE_USER)
                 .build();
         return UsuarioResponse.from(usuarios.save(usuario));

@@ -5,6 +5,7 @@ import com.example.orderservice.domain.ItemPedido;
 import com.example.orderservice.domain.Pedido;
 import com.example.orderservice.domain.Produto;
 import com.example.orderservice.domain.StatusPedido;
+import com.example.orderservice.domain.Usuario;
 import com.example.orderservice.dto.ItemPedidoRequest;
 import com.example.orderservice.dto.OrderCreatedEvent;
 import com.example.orderservice.dto.PedidoRequest;
@@ -54,9 +55,11 @@ public class PedidoService {
         Map<UUID, Produto> produtos = produtoRepository
                 .findAtivosByIdInForUpdate(quantidades.keySet()).stream()
                 .collect(Collectors.toMap(Produto::getId, Function.identity()));
+        
+        Usuario usuario = usuarioRepository.getReferenceById(usuarioId);
 
         Pedido pedido = Pedido.builder()
-                .usuario(usuarioRepository.getReferenceById(usuarioId))
+                .usuario(usuario)
                 .status(StatusPedido.PENDENTE)
                 .paymentMethod(request.metodoPagamento())
                 .build();
@@ -96,6 +99,8 @@ public class PedidoService {
                 pedido.getPaymentMethod().name()
         )
         );
+        usuario.setPedidosTotais(usuario.getPedidosTotais() + 1);
+        usuario.setPedidosPendentes(usuario.getPedidosPendentes() + 1);
         return PedidoResponse.from(pedido);
     }
 
@@ -128,6 +133,9 @@ public class PedidoService {
         }
 
         pedido.setStatus(StatusPedido.CANCELADO);
+        Usuario usuario = pedido.getUsuario();
+        usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
+        usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
         return PedidoResponse.from(pedido);
     }
 
@@ -146,6 +154,7 @@ public class PedidoService {
     public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
         Pedido pedido = pedidoRepository.findById(pedidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + pedidoId));
+        Usuario usuario = pedido.getUsuario();
 
         // Idempotência: se o pedido já saiu de PENDENTE (ex: reentrega do RabbitMQ), ignora
         if (pedido.getStatus() != StatusPedido.PENDENTE) {
@@ -154,6 +163,8 @@ public class PedidoService {
 
         if ("APROVADO".equalsIgnoreCase(statusPagamento)) {
             pedido.setStatus(StatusPedido.PAGO);
+            usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
+            usuario.setPedidosPagos(usuario.getPedidosPagos() + 1);
             return;
         }
 
@@ -173,7 +184,8 @@ public class PedidoService {
                     produto.setQuantidadeEstoque(produto.getQuantidadeEstoque() + item.getQuantidade());
                 }
             }
-
+            usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
+            usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
             pedido.setStatus(StatusPedido.CANCELADO);
             return;
         }
