@@ -1,4 +1,5 @@
 # Sistema de Pedidos (Microsserviços + RabbitMQ)
+![CI](https://github.com/JKSJ15/Sistema-pedidos/actions/workflows/ci.yml/badge.svg)
 
 Sistema distribuído de pedidos, catálogo de produtos e pagamentos desenvolvido em **Java 21**, **Spring Boot 3.3**, **PostgreSQL** e **RabbitMQ**.
 
