@@ -1,0 +1,29 @@
+# Pastas de build do Maven
+target/
+
+# Controle de versão
+.git/
+.gitignore
+
+# Arquivos de ambiente / segredos
+.env
+.env.*
+
+# IDEs (Eclipse, IntelliJ, VS Code)
+.idea/
+.vscode/
+.settings/
+.project
+.classpath
+*.iml
+
+# Docker e documentação (não precisam ir para dentro da imagem)
+Dockerfile
+docker-compose*.yml
+README.md
+*.md
+
+# Logs e arquivos do sistema operacional
+*.log
+.DS_Store
+Thumbs.db
