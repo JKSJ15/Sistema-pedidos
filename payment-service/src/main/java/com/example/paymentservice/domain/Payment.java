@@ -42,23 +42,23 @@ public class Payment {
     @Column(unique = true, length = 35)
     private String pixTxid;
 
-    @Column(length = 500)
+    @Column(name = "pix_copia_e_cola", length = 500)
     private String pixCopiaECola;
 
     // ---- Cartão (NUNCA persistir número completo nem CVV) ----
-    @Column(length = 4)
+    @Column(name = "ultimos4_digitos", length = 4)
     private String ultimos4Digitos;
 
-    @Column(length = 30)
+    @Column(name = "bandeira_cartao", length = 30)
     private String bandeiraCartao;
 
-    @Column(length = 255)
+    @Column(name = "motivo_recusa", length = 255)
     private String motivoRecusa;
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;
 
-    @Column(nullable = false)
+    @Column(name = "atualizado_em", nullable = false)
     private LocalDateTime atualizadoEm;
 
     @PrePersist

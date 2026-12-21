@@ -23,14 +23,18 @@ spring:
     open-in-view: false
     show-sql: false
     hibernate:
-      # Etapa 1: "update" por praticidade. Em produção, use Flyway/Liquibase + "validate".
-      ddl-auto: ${JPA_DDL_AUTO:update}
+      ddl-auto: validate
     properties:
       hibernate:
         format_sql: true
         jdbc.time_zone: UTC
         # evita N+1 ao carregar itens/produtos sem quebrar a paginação
         default_batch_fetch_size: 50
+  flyway:
+    enabled: true
+    table: flyway_schema_history_orders
+    baseline-on-migrate: true
+    baseline-version: 0
   data:
     web:
       pageable:
