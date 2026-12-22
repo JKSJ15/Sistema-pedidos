@@ -24,6 +24,7 @@ public class RabbitMQConfig {
     public static final String DLX = "orders.dlx";
     public static final String PAYMENT_COMPLETED_DLQ = "order.payment-completed.dlq";
     public static final String PAYMENT_COMPLETED_DLQ_RK = "payment.completed.dlq";
+    public static final String ORDER_CANCELLED_RK = "order.cancelled";
 
     @Bean
     public Queue paymentCompletedQueue() {

@@ -1,6 +1,7 @@
 package com.example.orderservice.mensaging;
 
 import com.example.orderservice.config.RabbitMQConfig;
+import com.example.orderservice.dto.OrderCancelledEvent;
 import com.example.orderservice.dto.OrderCreatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,16 @@ public class OrderEventPublisher {
         rabbitTemplate.convertAndSend(
                 RabbitMQConfig.EXCHANGE,
                 RabbitMQConfig.ORDER_CREATED_RK,
+                event
+        );
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onOrderCancelled(OrderCancelledEvent event) {
+        log.info("Publicando order.cancelled após commit para o pedido {}", event.pedidoId());
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.EXCHANGE,
+                RabbitMQConfig.ORDER_CANCELLED_RK,
                 event
         );
     }

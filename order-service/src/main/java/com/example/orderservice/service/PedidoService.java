@@ -6,6 +6,7 @@ import com.example.orderservice.domain.Produto;
 import com.example.orderservice.domain.StatusPedido;
 import com.example.orderservice.domain.Usuario;
 import com.example.orderservice.dto.ItemPedidoRequest;
+import com.example.orderservice.dto.OrderCancelledEvent;
 import com.example.orderservice.dto.OrderCreatedEvent;
 import com.example.orderservice.dto.PedidoRequest;
 import com.example.orderservice.dto.PedidoResponse;
@@ -134,6 +135,9 @@ public class PedidoService {
         Usuario usuario = pedido.getUsuario();
         usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
         usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
+
+        eventPublisher.publishEvent(new OrderCancelledEvent(pedido.getId()));
+
         return PedidoResponse.from(pedido);
     }
 
