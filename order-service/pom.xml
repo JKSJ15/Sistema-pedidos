@@ -28,11 +28,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
-            <scope>test</scope>
-        </dependency>
         <!-- Testcontainers (integração com Spring Boot 3.3, PostgreSQL e RabbitMQ) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
