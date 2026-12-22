@@ -22,6 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -80,6 +81,52 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
         assertThat(evento.get("usuarioId").asText()).isEqualTo(usuarioId.toString());
         assertThat(evento.get("valorTotal").decimalValue()).isEqualByComparingTo("300.00");
         assertThat(evento.get("metodoPagamento").asText()).isEqualTo("PIX");
+    }
+
+    @Test
+    @DisplayName("POST /orders: lista de itens vazia ou quantidade <= 0 retorna 400")
+    void deveRejeitarPedidoInvalido() throws Exception {
+        String cliente = registrarELogar(CLIENTE);
+
+        String bodyListaVazia = """
+                {
+                    "metodoPagamento": "PIX",
+                    "itens": []
+                }
+                """;
+
+        mockMvc.perform(post("/orders")
+                        .header(HttpHeaders.AUTHORIZATION, cliente)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyListaVazia))
+                .andExpect(status().isBadRequest());
+
+        String bodyQuantidadeInvalida = """
+                {
+                    "metodoPagamento": "PIX",
+                    "itens": [
+                        { "produtoId": "%s", "quantidade": 0 }
+                    ]
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(post("/orders")
+                        .header(HttpHeaders.AUTHORIZATION, cliente)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyQuantidadeInvalida))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("GET /orders/{id}: pedido de outro usuário retorna 404")
+    void deveRetornar404AoBuscarPedidoDeOutroUsuario() throws Exception {
+        UUID produtoId = criarProduto(10);
+        UUID pedidoId = criarPedido(registrarELogar(CLIENTE), produtoId, 1);
+        String outroCliente = registrarELogar("outro@teste.com");
+
+        mockMvc.perform(get("/orders/{id}", pedidoId)
+                        .header(HttpHeaders.AUTHORIZATION, outroCliente))
+                .andExpect(status().isNotFound());
     }
 
     @Test

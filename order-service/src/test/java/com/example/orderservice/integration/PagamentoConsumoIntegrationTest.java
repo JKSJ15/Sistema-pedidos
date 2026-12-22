@@ -5,6 +5,7 @@ import com.example.orderservice.dto.PaymentResultEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,6 +46,15 @@ class PagamentoConsumoIntegrationTest extends AbstractIntegrationTest {
         assertThat(statusPedido(pedidoId)).isEqualTo("CANCELADO");
         assertThat(estoque(produtoId)).isEqualTo(9);
         assertThat(contador("pedidos_cancelados", CLIENTE)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("payment.completed de pedido inexistente: vai para a DLQ após tentativas")
+    void deveEnviarPaymentCompletedInexistenteParaDlq() {
+        publicar(UUID.randomUUID(), "APROVADO", null);
+
+        await().atMost(LIMITE)
+                .until(() -> rabbitTemplate.receive(RabbitMQConfig.PAYMENT_COMPLETED_DLQ), Objects::nonNull);
     }
 
     private void publicar(UUID pedidoId, String statusPagamento, String motivo) {

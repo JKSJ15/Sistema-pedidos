@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -33,14 +31,12 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
-import com.example.orderservice.config.RabbitMQConfig;
 import com.example.orderservice.domain.ItemPedido;
 import com.example.orderservice.domain.PaymentMethod;
 import com.example.orderservice.domain.Pedido;
@@ -48,6 +44,7 @@ import com.example.orderservice.domain.Produto;
 import com.example.orderservice.domain.StatusPedido;
 import com.example.orderservice.domain.Usuario;
 import com.example.orderservice.dto.ItemPedidoRequest;
+import com.example.orderservice.dto.OrderCancelledEvent;
 import com.example.orderservice.dto.OrderCreatedEvent;
 import com.example.orderservice.dto.PedidoRequest;
 import com.example.orderservice.dto.PedidoResponse;
@@ -68,7 +65,7 @@ class PedidoServiceTest {
     @Mock private PedidoRepository pedidoRepository;
     @Mock private ProdutoRepository produtoRepository;
     @Mock private UsuarioRepository usuarioRepository;
-    @Mock private RabbitTemplate rabbitTemplate;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks private PedidoService service;
 
@@ -127,10 +124,9 @@ class PedidoServiceTest {
         assertThat(usuario.getPedidosTotais()).isEqualTo(1);
         assertThat(usuario.getPedidosPendentes()).isEqualTo(1);
 
-        InOrder ordem = inOrder(pedidoRepository, rabbitTemplate);
+        InOrder ordem = inOrder(pedidoRepository, eventPublisher);
         ordem.verify(pedidoRepository).save(salvo);
-        ordem.verify(rabbitTemplate).convertAndSend(
-                eq(RabbitMQConfig.EXCHANGE), eq(RabbitMQConfig.ORDER_CREATED_RK), eventoCaptor.capture());
+        ordem.verify(eventPublisher).publishEvent(eventoCaptor.capture());
         assertThat(eventoCaptor.getValue())
                 .isEqualTo(new OrderCreatedEvent(pedidoId, usuarioId, salvo.getValorTotal(), "PIX"));
 
@@ -171,7 +167,7 @@ class PedidoServiceTest {
                 .hasMessage("Estoque insuficiente para 'Monitor': disponível 3, solicitado 4");
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
         assertThat(usuario.getPedidosTotais()).isZero();
-        verifyNoInteractions(pedidoRepository, rabbitTemplate);
+        verifyNoInteractions(pedidoRepository, eventPublisher);
     }
 
     @Test
@@ -184,23 +180,22 @@ class PedidoServiceTest {
         assertThatThrownBy(() -> service.criar(usuarioId, pedidoDe(produtoId, 1)))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Produto não encontrado ou inativo: " + produtoId);
-        verifyNoInteractions(pedidoRepository, rabbitTemplate);
+        verifyNoInteractions(pedidoRepository, eventPublisher);
     }
 
     @Test
-    @DisplayName("criar: propaga a falha do RabbitMQ (para a transação sofrer rollback) sem alterar contadores")
+    @DisplayName("criar: propaga exceção na publicação do evento interno")
     void devePropagarFalhaNaPublicacao() {
         Produto produto = produto("Mouse", "25.50", 5);
         Usuario usuario = usuario(0);
         when(produtoRepository.findAtivosByIdInForUpdate(anyCollection())).thenReturn(List.of(produto));
         when(usuarioRepository.getReferenceById(usuarioId)).thenReturn(usuario);
-        doThrow(new AmqpException("indisponível"))
-                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class));
+        doThrow(new RuntimeException("falha ao publicar evento"))
+                .when(eventPublisher).publishEvent(any(OrderCreatedEvent.class));
 
         assertThatThrownBy(() -> service.criar(usuarioId, pedidoDe(produto.getId(), 1)))
-                .isInstanceOf(AmqpException.class);
-        assertThat(usuario.getPedidosTotais()).isZero();
-        assertThat(usuario.getPedidosPendentes()).isZero();
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("falha ao publicar evento");
     }
 
     @Test
@@ -220,7 +215,7 @@ class PedidoServiceTest {
     // ---------- cancelar ----------
 
     @Test
-    @DisplayName("cancelar: dentro de 24h estorna o estoque, muda o status e atualiza contadores")
+    @DisplayName("cancelar: dentro de 24h estorna o estoque, muda o status, atualiza contadores e publica evento")
     void deveCancelarDentroDoPrazo() {
         Produto produto = produto("Teclado", "100.00", 3);
         Usuario usuario = usuario(1);
@@ -235,7 +230,7 @@ class PedidoServiceTest {
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(5);
         assertThat(usuario.getPedidosPendentes()).isZero();
         assertThat(usuario.getPedidosCancelados()).isEqualTo(1);
-        verifyNoInteractions(rabbitTemplate);
+        verify(eventPublisher).publishEvent(new OrderCancelledEvent(pedidoId));
     }
 
     @Test
@@ -250,6 +245,7 @@ class PedidoServiceTest {
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.CANCELADO);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
+        verify(eventPublisher).publishEvent(new OrderCancelledEvent(pedidoId));
     }
 
     @Test
@@ -266,7 +262,7 @@ class PedidoServiceTest {
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.PENDENTE);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
         assertThat(usuario.getPedidosPendentes()).isEqualTo(1);
-        verifyNoInteractions(produtoRepository);
+        verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
     @ParameterizedTest
@@ -280,7 +276,7 @@ class PedidoServiceTest {
                 .isInstanceOf(InvalidOrderStatusException.class)
                 .hasMessageContaining("status atual: " + status);
         assertThat(pedido.getStatus()).isEqualTo(status);
-        verifyNoInteractions(produtoRepository);
+        verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
     @Test
@@ -291,7 +287,7 @@ class PedidoServiceTest {
         assertThatThrownBy(() -> service.cancelar(pedidoId, usuarioId))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pedido não encontrado");
-        verifyNoInteractions(produtoRepository);
+        verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
     // ---------- atualizarStatusPorPagamento ----------
