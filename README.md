@@ -17,7 +17,7 @@ flowchart LR
     C[Cliente] -->|1. POST /orders| O[order-service]
     O -->|order.created / order.cancelled| R((RabbitMQ))
     R -->|consome| P[payment-service]
-    C -->|2. Pagar Pix ou Cartão (JWT)| P
+    C -->|"2. Pagar Pix ou Cartão (JWT)"| P
     P -->|payment.completed| R
     R -->|atualiza status| O
 ```
@@ -102,7 +102,7 @@ sistema-pedidos/
 
 Na raiz do monorepo (`sistema-pedidos/`), crie o arquivo `.env` a partir do `.env.example` (ajuste `JWT_SECRET` com pelo menos 32 caracteres — o mesmo segredo é usado pelos dois serviços — além das credenciais do PostgreSQL e RabbitMQ).
 
-### 2. Subir tudo com Docker Compose (Recomendado)
+### 2. Subir tudo com Docker Compose
 
 Para subir o PostgreSQL, RabbitMQ e os dois microsserviços em containers separados:
 
@@ -115,27 +115,6 @@ docker compose up --build -d
 - **PostgreSQL:** `localhost:5433`
 - **RabbitMQ (Painel Web):** `http://localhost:15672` (`guest` / `guest`)
 
-### 3. Ou rodar os serviços localmente via Maven
-
-Se preferir rodar pela IDE/terminal usando apenas a infraestrutura no Docker:
-
-```bash
-docker compose up -d postgres rabbitmq
-```
-
-Em dois terminais separados:
-
-```bash
-# Terminal 1 - order-service (porta 8080)
-cd order-service
-mvn spring-boot:run
-```
-
-```bash
-# Terminal 2 - payment-service (porta 8081)
-cd payment-service
-mvn spring-boot:run
-```
 
 ## 🧪 Testes e CI
 
