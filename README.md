@@ -146,8 +146,3 @@ cd payment-service && mvn test
 5. **Lock pessimista (`FOR UPDATE`):** garante consistência de estoque em requisições simultâneas e impede aprovações duplicadas de pagamento.
 6. **Segurança distribuída e de dados:** JWT stateless validado nos dois serviços com segredo compartilhado, checagem de dono/`ADMIN` e dados de cartão enviados diretamente ao `payment-service` via REST (nunca trafegam pela fila).
 7. **Migrations isoladas com Flyway:** cada serviço gerencia sua própria tabela de histórico (`flyway_schema_history_orders` e `flyway_schema_history_payments`) com `ddl-auto: validate`, garantindo evolução segura do schema sem conflitos.
-
-## 🗺️ Próximos Passos (Roadmap)
-
-- Documentação interativa com **Swagger / OpenAPI**.
-- Cache com **Redis** no catálogo de produtos.

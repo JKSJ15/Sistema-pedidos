@@ -1,4 +1,4 @@
-package com.example.orderservice.mensaging;
+package com.example.orderservice.messaging;
 
 import com.example.orderservice.config.RabbitMQConfig;
 import com.example.orderservice.dto.OrderCancelledEvent;

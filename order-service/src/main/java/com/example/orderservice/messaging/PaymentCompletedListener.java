@@ -1,4 +1,4 @@
-package com.example.orderservice.mensaging;
+package com.example.orderservice.messaging;
 
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
