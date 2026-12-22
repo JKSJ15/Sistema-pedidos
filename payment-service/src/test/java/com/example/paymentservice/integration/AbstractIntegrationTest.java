@@ -11,6 +11,10 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
 
@@ -20,6 +24,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 // Não adicione @MockBean ou propriedades nas subclasses: um segundo contexto em cache
 // teria outro listener consumindo da mesma fila.
@@ -28,6 +33,8 @@ import static org.awaitility.Awaitility.await;
 abstract class AbstractIntegrationTest {
 
     protected static final Duration LIMITE = Duration.ofSeconds(15);
+    protected static final UUID USUARIO_ID = UUID.randomUUID();
+    protected static final UUID OUTRO_USUARIO_ID = UUID.randomUUID();
 
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -38,6 +45,11 @@ abstract class AbstractIntegrationTest {
     static {
         POSTGRES.start();
         RABBIT.start();
+    }
+
+    @DynamicPropertySource
+    static void propriedades(DynamicPropertyRegistry registry) {
+        registry.add("security.jwt.secret", () -> "segredo-exclusivo-de-testes-com-mais-de-32-caracteres");
     }
 
     @Autowired protected JdbcTemplate jdbc;
@@ -64,14 +76,34 @@ abstract class AbstractIntegrationTest {
     }
 
     protected static OrderCreatedEvent evento(UUID pedidoId, String metodo) {
-        return new OrderCreatedEvent(pedidoId, UUID.randomUUID(), new BigDecimal("150.00"), metodo);
+        return evento(pedidoId, USUARIO_ID, metodo);
+    }
+
+    protected static OrderCreatedEvent evento(UUID pedidoId, UUID usuarioId, String metodo) {
+        return new OrderCreatedEvent(pedidoId, usuarioId, new BigDecimal("150.00"), metodo);
     }
 
     /** Cria o pagamento pelo fluxo real (mensagem) e devolve o id. */
     protected UUID criarPagamento(UUID pedidoId, String metodo) {
-        publicarPedido(evento(pedidoId, metodo));
+        return criarPagamento(pedidoId, USUARIO_ID, metodo);
+    }
+
+    protected UUID criarPagamento(UUID pedidoId, UUID usuarioId, String metodo) {
+        publicarPedido(evento(pedidoId, usuarioId, metodo));
         await().atMost(LIMITE).untilAsserted(() -> assertThat(payments.existsByPedidoId(pedidoId)).isTrue());
         return payments.findByPedidoId(pedidoId).orElseThrow().getId();
+    }
+
+    protected static JwtRequestPostProcessor jwtUsuario(UUID usuarioId) {
+        return jwt()
+                .jwt(builder -> builder.subject(usuarioId.toString()).claim("role", "ROLE_USER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
+    }
+
+    protected static JwtRequestPostProcessor jwtAdmin() {
+        return jwt()
+                .jwt(builder -> builder.subject(OUTRO_USUARIO_ID.toString()).claim("role", "ROLE_ADMIN"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
     }
 
     protected String coluna(String nome, UUID pagamentoId) {

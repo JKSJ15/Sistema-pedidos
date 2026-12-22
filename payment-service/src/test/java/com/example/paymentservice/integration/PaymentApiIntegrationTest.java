@@ -55,17 +55,37 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("segurança: 401 sem token e 404 para pagamento de outro usuário")
+    void deveProtegerRotas() throws Exception {
+        UUID pedidoId = UUID.randomUUID();
+        UUID id = criarPagamento(pedidoId, USUARIO_ID, "PIX");
+
+        mockMvc.perform(get("/payments/order/{pedidoId}", pedidoId))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/payments/order/{pedidoId}", pedidoId)
+                        .with(jwtUsuario(OUTRO_USUARIO_ID)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                        .with(jwtUsuario(OUTRO_USUARIO_ID)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("GET /payments/order/{pedidoId}: 200 para existente e 404 para inexistente")
     void deveBuscarPorPedido() throws Exception {
         UUID pedidoId = UUID.randomUUID();
         UUID id = criarPagamento(pedidoId, "PIX");
 
-        JsonNode corpo = corpo(mockMvc.perform(get("/payments/order/{pedidoId}", pedidoId))
+        JsonNode corpo = corpo(mockMvc.perform(get("/payments/order/{pedidoId}", pedidoId)
+                        .with(jwtUsuario(USUARIO_ID)))
                 .andExpect(status().isOk()));
         assertThat(corpo.get("id").asText()).isEqualTo(id.toString());
         assertThat(corpo.get("status").asText()).isEqualTo("AGUARDANDO_PAGAMENTO");
 
-        mockMvc.perform(get("/payments/order/{pedidoId}", UUID.randomUUID()))
+        mockMvc.perform(get("/payments/order/{pedidoId}", UUID.randomUUID())
+                        .with(jwtUsuario(USUARIO_ID)))
                 .andExpect(status().isNotFound());
     }
 
@@ -75,7 +95,9 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
         UUID pedidoId = UUID.randomUUID();
         UUID id = criarPagamento(pedidoId, "PIX");
 
-        mockMvc.perform(post("/payments/{id}/pix/confirm", id)).andExpect(status().isOk());
+        mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                        .with(jwtUsuario(USUARIO_ID)))
+                .andExpect(status().isOk());
 
         assertThat(coluna("status", id)).isEqualTo("APROVADO");
         JsonNode evento = proximoEvento();
@@ -83,7 +105,9 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
         assertThat(evento.get("pedidoId").asText()).isEqualTo(pedidoId.toString());
         assertThat(evento.get("status").asText()).isEqualTo("APROVADO");
 
-        mockMvc.perform(post("/payments/{id}/pix/confirm", id)).andExpect(status().isConflict());
+        mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                        .with(jwtUsuario(USUARIO_ID)))
+                .andExpect(status().isConflict());
         assertThat(rabbitTemplate.receive(espia.getName())).isNull();
     }
 
@@ -133,6 +157,7 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     private ResultActions pagar(UUID id, String numero) throws Exception {
         String validade = YearMonth.now().plusYears(2).format(DateTimeFormatter.ofPattern("MM/yy"));
         return mockMvc.perform(post("/payments/{id}/card", id)
+                .with(jwtUsuario(USUARIO_ID))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
                         new CardPaymentRequest(numero, "CLIENTE TESTE", validade, CVV))));

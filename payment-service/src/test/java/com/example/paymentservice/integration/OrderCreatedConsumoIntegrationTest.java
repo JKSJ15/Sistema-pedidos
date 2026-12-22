@@ -16,11 +16,12 @@ import static org.awaitility.Awaitility.await;
 class OrderCreatedConsumoIntegrationTest extends AbstractIntegrationTest {
 
     @Test
-    @DisplayName("contexto sobe com Flyway V1 e schema validado pelo Hibernate")
+    @DisplayName("contexto sobe com Flyway V1-V2 e schema validado pelo Hibernate")
     void deveSubirContextoComMigration() {
         assertThat(jdbc.queryForList(
-                "select version from flyway_schema_history_payments where success and type = 'SQL'", String.class))
-                .containsExactly("1");
+                "select version from flyway_schema_history_payments where success and type = 'SQL' order by installed_rank",
+                String.class))
+                .containsExactly("1", "2");
     }
 
     @Test
