@@ -1,6 +1,7 @@
 package com.example.paymentservice.integration;
 
 import com.example.paymentservice.dto.CardPaymentRequest;
+import com.example.paymentservice.dto.OrderCancelledEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -21,9 +22,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -112,6 +119,57 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("concorrência: duas confirmações de Pix simultâneas -> exatamente 1 recebe 200 e 1 recebe 409")
+    void deveConfirmarPixApenasUmaVezEmConcorrencia() throws Exception {
+        UUID pedidoId = UUID.randomUUID();
+        UUID id = criarPagamento(pedidoId, USUARIO_ID, "PIX");
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch pronto = new CountDownLatch(2);
+        CountDownLatch largada = new CountDownLatch(1);
+
+        Callable<Integer> confirmar = () -> {
+            pronto.countDown();
+            largada.await();
+            return mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                            .with(jwtUsuario(USUARIO_ID)))
+                    .andReturn().getResponse().getStatus();
+        };
+
+        Future<Integer> r1 = pool.submit(confirmar);
+        Future<Integer> r2 = pool.submit(confirmar);
+
+        pronto.await();
+        largada.countDown();
+
+        List<Integer> status = List.of(r1.get(), r2.get());
+        pool.shutdown();
+
+        assertThat(status).containsExactlyInAnyOrder(200, 409);
+        assertThat(coluna("status", id)).isEqualTo("APROVADO");
+    }
+
+    @Test
+    @DisplayName("order.cancelled muda pagamento AGUARDANDO_PAGAMENTO para CANCELADO e bloqueia confirmação")
+    void deveCancelarPagamentoEBloquearNovasTentativas() throws Exception {
+        UUID pedidoId = UUID.randomUUID();
+        UUID id = criarPagamento(pedidoId, USUARIO_ID, "PIX");
+
+        rabbitTemplate.convertAndSend(
+                messaging.exchange(),
+                "order.cancelled",
+                new OrderCancelledEvent(pedidoId)
+        );
+
+        await().atMost(LIMITE)
+                .untilAsserted(() -> assertThat(coluna("status", id)).isEqualTo("CANCELADO"));
+
+        mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                        .with(jwtUsuario(USUARIO_ID)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     @DisplayName("cartão válido: APROVADO, persistindo só bandeira e últimos 4 dígitos")
     void deveAprovarCartaoSemPersistirDadosSensiveis() throws Exception {
         String numero = "4111111111111111";
@@ -183,5 +241,72 @@ class PaymentApiIntegrationTest extends AbstractIntegrationTest {
     private JsonNode corpo(ResultActions resultado) throws IOException {
         return objectMapper.readTree(
                 resultado.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+    @Test
+    @DisplayName("segurança: JWT com assinatura falsa/adulterada retorna 401")
+    void deveRejeitarJwtComAssinaturaFalsa() throws Exception {
+        UUID pedidoId = UUID.randomUUID();
+        criarPagamento(pedidoId, USUARIO_ID, "PIX");
+
+        mockMvc.perform(get("/payments/order/{pedidoId}", pedidoId)
+                        .header("Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.assinatura_invalida"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("POST /payments/{id}/card: payload inválido retorna 400")
+    void deveRejeitarCartaoComPayloadInvalido() throws Exception {
+        UUID id = criarPagamento(UUID.randomUUID(), USUARIO_ID, "CARTAO_CREDITO");
+
+        String bodyInvalido = """
+                {
+                    "numeroCartao": "",
+                    "nomeTitular": "",
+                    "validade": "99/99",
+                    "cvv": "1"
+                }
+                """;
+
+        mockMvc.perform(post("/payments/{id}/card", id)
+                        .with(jwtUsuario(USUARIO_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyInvalido))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("order.cancelled para pagamento inexistente: ignora sem lançar erro")
+    void deveIgnorarCancelamentoDePagamentoInexistente() {
+        rabbitTemplate.convertAndSend(
+                messaging.exchange(),
+                "order.cancelled",
+                new OrderCancelledEvent(UUID.randomUUID())
+        );
+
+        // Cria um pagamento depois só como sentinela para garantir que a fila foi processada
+        UUID id = criarPagamento(UUID.randomUUID(), USUARIO_ID, "PIX");
+        assertThat(coluna("status", id)).isEqualTo("AGUARDANDO_PAGAMENTO");
+    }
+
+    @Test
+    @DisplayName("order.cancelled para pagamento já APROVADO: mantém APROVADO")
+    void naoDeveCancelarPagamentoJaAprovado() throws Exception {
+        UUID pedidoId = UUID.randomUUID();
+        UUID id = criarPagamento(pedidoId, USUARIO_ID, "PIX");
+
+        mockMvc.perform(post("/payments/{id}/pix/confirm", id)
+                        .with(jwtUsuario(USUARIO_ID)))
+                .andExpect(status().isOk());
+        assertThat(coluna("status", id)).isEqualTo("APROVADO");
+
+        rabbitTemplate.convertAndSend(
+                messaging.exchange(),
+                "order.cancelled",
+                new OrderCancelledEvent(pedidoId)
+        );
+
+        // Sentinela para aguardar o consumo do evento
+        criarPagamento(UUID.randomUUID(), USUARIO_ID, "PIX");
+        assertThat(coluna("status", id)).isEqualTo("APROVADO");
     }
 }
