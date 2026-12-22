@@ -1,6 +1,5 @@
 package com.example.orderservice.service;
 
-import com.example.orderservice.config.RabbitMQConfig;
 import com.example.orderservice.domain.ItemPedido;
 import com.example.orderservice.domain.Pedido;
 import com.example.orderservice.domain.Produto;
@@ -18,8 +17,7 @@ import com.example.orderservice.repository.PedidoRepository;
 import com.example.orderservice.repository.ProdutoRepository;
 import com.example.orderservice.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
-
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -41,7 +39,7 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final ProdutoRepository produtoRepository;
     private final UsuarioRepository usuarioRepository;
-    private final RabbitTemplate rabbitTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public PedidoResponse criar(UUID usuarioId, PedidoRequest request) {
@@ -55,7 +53,7 @@ public class PedidoService {
         Map<UUID, Produto> produtos = produtoRepository
                 .findAtivosByIdInForUpdate(quantidades.keySet()).stream()
                 .collect(Collectors.toMap(Produto::getId, Function.identity()));
-        
+
         Usuario usuario = usuarioRepository.getReferenceById(usuarioId);
 
         Pedido pedido = Pedido.builder()
@@ -89,18 +87,18 @@ public class PedidoService {
 
         pedido.setValorTotal(total);
         pedidoRepository.save(pedido);
-        rabbitTemplate.convertAndSend(
-        RabbitMQConfig.EXCHANGE,
-        RabbitMQConfig.ORDER_CREATED_RK,
-        new OrderCreatedEvent(
+
+        usuario.setPedidosTotais(usuario.getPedidosTotais() + 1);
+        usuario.setPedidosPendentes(usuario.getPedidosPendentes() + 1);
+
+        // Só será enviado ao RabbitMQ após o commit (ver OrderEventPublisher)
+        eventPublisher.publishEvent(new OrderCreatedEvent(
                 pedido.getId(),
                 pedido.getUsuario().getId(),
                 pedido.getValorTotal(),
                 pedido.getPaymentMethod().name()
-        )
-        );
-        usuario.setPedidosTotais(usuario.getPedidosTotais() + 1);
-        usuario.setPedidosPendentes(usuario.getPedidosPendentes() + 1);
+        ));
+
         return PedidoResponse.from(pedido);
     }
 
@@ -150,6 +148,7 @@ public class PedidoService {
                 .map(PedidoResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
     }
+
     @Transactional
     public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
         Pedido pedido = pedidoRepository.findById(pedidoId)
@@ -169,7 +168,6 @@ public class PedidoService {
         }
 
         if ("RECUSADO".equalsIgnoreCase(statusPagamento)) {
-            // Estorna o estoque usando o mesmo lock do método cancelar()
             List<UUID> produtoIds = pedido.getItens().stream()
                     .map(item -> item.getProduto().getId())
                     .distinct()
@@ -187,7 +185,6 @@ public class PedidoService {
             usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
             usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
             pedido.setStatus(StatusPedido.CANCELADO);
-            return;
         }
     }
 }
