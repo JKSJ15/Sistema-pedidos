@@ -1,12 +1,12 @@
 # Sistema de Pedidos (Microsserviços + RabbitMQ)
+![CI](https://github.com/JKSJ15/Sistema-pedidos/actions/workflows/ci.yml/badge.svg)
 
 Sistema distribuído de pedidos, catálogo de produtos e pagamentos desenvolvido em **Java 21**, **Spring Boot 3.3**, **PostgreSQL** e **RabbitMQ**.
 
 O projeto é estruturado como um **monorepo** contendo dois microsserviços desacoplados que se comunicam de forma assíncrona orientada a eventos:
 
-* **`order-service`** (porta `8080`): Autenticação JWT, catálogo de produtos, criação/cancelamento de pedidos e resumo de pedidos do usuário.
-
-* **`payment-service`** (porta `8081`): Processamento de pagamentos via **Pix** e **Cartão** (crédito/débito), validação de segurança e publicação do resultado de volta para a fila.
+- **`order-service`** (porta `8080`): Autenticação JWT, catálogo de produtos, criação/cancelamento de pedidos e resumo de pedidos do usuário.
+- **`payment-service`** (porta `8081`): Processamento de pagamentos via **Pix** e **Cartão** (crédito/débito), validação de segurança e publicação do resultado de volta para a fila.
 
 ## 🏗️ Arquitetura e Fluxo
 
@@ -33,84 +33,61 @@ flowchart LR
 
 ### `order-service`
 
-* **Autenticação & Sessão Stateless (JWT):**
-
-  * Cadastro (`POST /auth/register`) com hash BCrypt.
-
-  * Login (`POST /auth/login`) retornando `accessToken` + `refreshToken`.
-
-  * Renovação (`POST /auth/refresh`) com **rotação atômica de Refresh Token** (uso único).
-
-  * Logout individual (`POST /auth/logout`) e global (`POST /auth/logout-all`).
-
-  * Limpeza agendada diária de refresh tokens expirados.
-
-* **Perfil com Resumo de Pedidos (`GET /auth/me`):**
-
-  * Além dos dados do usuário autenticado, retorna os contadores de pedidos **totais**, **pendentes**, **pagos** e **cancelados**.
-
-* **Catálogo de Produtos:**
-
-  * Listagem paginada (`GET /products`) e busca por ID (`GET /products/{id}`) públicas para produtos ativos.
-
-  * Criação (`POST /products`), atualização (`PUT /products/{id}`) e exclusão lógica (`DELETE /products/{id}`) restritas a `ROLE_ADMIN`.
-
-* **Pedidos:**
-
-  * Criação (`POST /orders`) com escolha de método de pagamento (`PIX`, `CARTAO_CREDITO` ou `CARTAO_DEBITO`), consolidação de itens repetidos, **lock pessimista** (`SELECT ... FOR UPDATE`) para evitar *overselling* e cálculo do total no servidor.
-
-  * Listagem paginada (`GET /orders`) e detalhe (`GET /orders/{id}`).
-
-  * **Cancelamento com janela de 24h** (`PATCH /orders/{id}/cancel`): pedidos só podem ser cancelados em até **24 horas** após a criação, com estorno automático do estoque.
-
-  * Atualização automática de status ao consumir `payment.completed` (`APROVADO` → `PAGO`; `RECUSADO` → `CANCELADO` com estorno de estoque).
+- **Autenticação & Sessão Stateless (JWT):**
+  - Cadastro (`POST /auth/register`) com hash BCrypt.
+  - Login (`POST /auth/login`) retornando `accessToken` + `refreshToken`.
+  - Renovação (`POST /auth/refresh`) com **rotação atômica de Refresh Token** (uso único).
+  - Logout individual (`POST /auth/logout`) e global (`POST /auth/logout-all`).
+  - Limpeza agendada diária de refresh tokens expirados.
+- **Perfil com Resumo de Pedidos (`GET /auth/me`):**
+  - Além dos dados do usuário autenticado, retorna os contadores de pedidos **totais**, **pendentes**, **pagos** e **cancelados**.
+- **Catálogo de Produtos:**
+  - Listagem paginada (`GET /products`) e busca por ID (`GET /products/{id}`) públicas para produtos ativos.
+  - Criação (`POST /products`), atualização (`PUT /products/{id}`) e exclusão lógica (`DELETE /products/{id}`) restritas a `ROLE_ADMIN`.
+- **Pedidos:**
+  - Criação (`POST /orders`) com escolha de método de pagamento (`PIX`, `CARTAO_CREDITO` ou `CARTAO_DEBITO`), consolidação de itens repetidos, **lock pessimista** (`SELECT ... FOR UPDATE`) para evitar *overselling* e cálculo do total no servidor.
+  - Listagem paginada (`GET /orders`) e detalhe (`GET /orders/{id}`).
+  - **Cancelamento com janela de 24h** (`PATCH /orders/{id}/cancel`): pedidos só podem ser cancelados em até **24 horas** após a criação, com estorno automático do estoque.
+  - Atualização automática de status ao consumir `payment.completed` (`APROVADO` → `PAGO`; `RECUSADO` → `CANCELADO` com estorno de estoque).
 
 ### `payment-service`
 
-* **Métodos de Pagamento:**
-
-  * **Pix:** geração de `pixTxid` e payload `pixCopiaECola` simulado seguindo a estrutura TLV do BR Code com cálculo real de CRC16.
-
-  * **Cartão (Crédito e Débito):** tratados sob o **mesmo meio de pagamento** (`POST /payments/{id}/card`), validando bandeira, algoritmo de Luhn e validade (`MM/YY`). Cartões terminando em `0000` simulam recusa pela operadora.
-
-* **Segurança de Dados (PCI):**
-
-  * Dados sensíveis de cartão **nunca trafegam pelo RabbitMQ**.
-
-  * Número completo (PAN) e CVV **nunca são persistidos** no banco — apenas `ultimos4Digitos` e `bandeiraCartao`.
-
-* **Resiliência e Idempotência:**
-
-  * `pedidoId` único na tabela `payments` (evita cobranças duplicadas em reentregas).
-
-  * `retry` automático (3 tentativas) + **Dead Letter Queue (`payment.order-created.dlq`)** para mensagens inválidas.
-
-  * Publicação de `payment.completed` garantida apenas após o commit da transação no banco.
+- **Métodos de Pagamento:**
+  - **Pix:** geração de `pixTxid` e payload `pixCopiaECola` simulado seguindo a estrutura TLV do BR Code com cálculo real de CRC16.
+  - **Cartão (Crédito e Débito):** tratados sob o **mesmo meio de pagamento** (`POST /payments/{id}/card`), validando bandeira, algoritmo de Luhn e validade (`MM/YY`). Cartões terminando em `0000` simulam recusa pela operadora.
+- **Segurança de Dados (PCI):**
+  - Dados sensíveis de cartão **nunca trafegam pelo RabbitMQ**.
+  - Número completo (PAN) e CVV **nunca são persistidos** no banco — apenas `ultimos4Digitos` e `bandeiraCartao`.
+- **Resiliência e Idempotência:**
+  - `pedidoId` único na tabela `payments` (evita cobranças duplicadas em reentregas).
+  - `retry` automático (3 tentativas) + **Dead Letter Queue (`payment.order-created.dlq`)** para mensagens inválidas.
+  - Publicação de `payment.completed` garantida apenas após o commit da transação no banco.
 
 ## 🛠️ Stack Tecnológica
 
-* **Linguagem & Framework:** Java 21, Spring Boot 3.3
-
-* **Segurança:** Spring Security, JWT (`java-jwt`), BCrypt
-
-* **Persistência:** Spring Data JPA, Hibernate, PostgreSQL 16
-
-* **Mensageria:** RabbitMQ 3.13 Management, Spring AMQP, Jackson JSON
-
-* **Infraestrutura:** Docker & Docker Compose
-
-* **Testes:** JUnit 5
+- **Linguagem & Framework:** Java 21, Spring Boot 3.3
+- **Segurança:** Spring Security, JWT (`java-jwt`), BCrypt
+- **Persistência & Migrations:** Spring Data JPA, Hibernate (`ddl-auto: validate`), PostgreSQL 16, **Flyway**
+- **Mensageria:** RabbitMQ 3.13 Management, Spring AMQP, Jackson JSON
+- **Infraestrutura & CI/CD:** Docker (multi-stage build), Docker Compose, **GitHub Actions**
+- **Testes:** JUnit 5, Mockito, AssertJ
 
 ## 📂 Estrutura do Monorepo
 
-```
+```text
 sistema-pedidos/
+├── .github/
+│   └── workflows/
+│       └── ci.yml        # Pipeline CI (testes + build Docker em paralelo)
 ├── order-service/        # API de autenticação, produtos e pedidos (porta 8080)
+│   ├── Dockerfile
+│   └── src/
 ├── payment-service/      # API de pagamentos Pix e Cartão (porta 8081)
-├── docker-compose.yml    # PostgreSQL + RabbitMQ
+│   ├── Dockerfile
+│   └── src/
+├── docker-compose.yml    # PostgreSQL + RabbitMQ + order-service + payment-service
 ├── .env.example          # Modelo de variáveis de ambiente
 └── README.md
-
 ```
 
 ## 🚀 Como Rodar o Projeto
@@ -119,53 +96,65 @@ sistema-pedidos/
 
 Na raiz do monorepo (`sistema-pedidos/`), crie o arquivo `.env` a partir do `.env.example` (ajuste `JWT_SECRET` com pelo menos 32 caracteres, credenciais do PostgreSQL e RabbitMQ).
 
-### 2. Subir a infraestrutura (PostgreSQL + RabbitMQ)
+### 2. Subir tudo com Docker Compose (Recomendado)
 
+Para subir o PostgreSQL, RabbitMQ e os dois microsserviços em containers separados:
+
+```bash
+docker compose up --build -d
 ```
-docker compose up -d
 
+- **`order-service`:** `http://localhost:8080`
+- **`payment-service`:** `http://localhost:8081`
+- **PostgreSQL:** `localhost:5433`
+- **RabbitMQ (Painel Web):** `http://localhost:15672` (`guest` / `guest`)
+
+### 3. Ou rodar os serviços localmente via Maven
+
+Se preferir rodar pela IDE/terminal usando apenas a infraestrutura no Docker:
+
+```bash
+docker compose up -d postgres rabbitmq
 ```
-
-* **PostgreSQL:** `localhost:5433`
-
-* **RabbitMQ (AMQP):** `localhost:5672`
-
-* **RabbitMQ (Painel Web):** `http://localhost:15672` (`guest` / `guest`)
-
-### 3. Iniciar os dois microsserviços
 
 Em dois terminais separados:
 
-```
+```bash
 # Terminal 1 - order-service (porta 8080)
 cd order-service
 mvn spring-boot:run
-
 ```
 
-```
+```bash
 # Terminal 2 - payment-service (porta 8081)
 cd payment-service
 mvn spring-boot:run
+```
 
+## 🧪 Testes e CI
+
+O projeto possui **testes unitários** (JUnit 5 + Mockito) cobrindo as regras de negócio de ambos os serviços, além de um pipeline de **CI no GitHub Actions** que executa os testes e valida o build das imagens Docker em paralelo a cada `push` ou `pull request`.
+
+Para rodar os testes localmente:
+
+```bash
+# order-service
+cd order-service && mvn test
+
+# payment-service
+cd payment-service && mvn test
 ```
 
 ## 🧠 Decisões de Arquitetura
 
 1. **Comunicação assíncrona via RabbitMQ:** desacopla a criação do pedido do processamento financeiro, permitindo resiliência a falhas e escalabilidade independente.
-
 2. **Idempotência ponta a ponta:** evita cobranças duplicadas (`pedidoId` único em `payments`) e estornos duplicados no `order-service` (checagem de status `PENDENTE`).
-
 3. **Lock pessimista (`FOR UPDATE`):** garante consistência de estoque em requisições simultâneas e impede aprovações duplicadas de pagamento.
-
 4. **Segurança no trânsito de cartão:** os dígitos do cartão são enviados diretamente ao `payment-service` via REST e nunca trafegam pela fila.
+5. **Migrations isoladas com Flyway:** cada serviço gerencia sua própria tabela de histórico (`flyway_schema_history_orders` e `flyway_schema_history_payments`) com `ddl-auto: validate`, garantindo evolução segura do schema sem conflitos.
 
 ## 🗺️ Próximos Passos (Roadmap)
 
-* Migrations versionadas com **Flyway** (`ddl-auto: validate`).
-
-* Documentação interativa com **Swagger / OpenAPI**.
-
-* **Testes unitários** (Mockito) nos services e **CI com GitHub Actions**.
-
-* Cache com **Redis** no catálogo de produtos.
+- Documentação interativa com **Swagger / OpenAPI**.
+- **Testes de integração** com **Testcontainers** (PostgreSQL + RabbitMQ).
+- Cache com **Redis** no catálogo de produtos.
