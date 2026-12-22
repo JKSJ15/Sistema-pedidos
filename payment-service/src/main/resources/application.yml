@@ -48,14 +48,21 @@ spring:
 
 app:
   messaging:
-    exchange: ${RABBITMQ_EXCHANGE:orders.exchange}
-    order-created-queue: ${RABBITMQ_ORDER_CREATED_QUEUE:payment.order-created.queue}
-    order-created-routing-key: ${RABBITMQ_ORDER_CREATED_RK:order.created}
-    payment-completed-routing-key: ${RABBITMQ_PAYMENT_COMPLETED_RK:payment.completed}
-    dead-letter-exchange: ${RABBITMQ_DLX:payment.dlx}
-    order-created-dlq: ${RABBITMQ_ORDER_CREATED_DLQ:payment.order-created.dlq}
+    exchange: orders.exchange
+    dead-letter-exchange: orders.dlx
+    order-created-queue: payment.order-created.queue
+    order-created-routing-key: order.created
+    order-created-dlq: payment.order-created.dlq
+    payment-completed-routing-key: payment.completed
+    order-cancelled-queue: payment.order-cancelled.queue
+    order-cancelled-routing-key: order.cancelled
   pix:
     # Dados do recebedor usados no payload Pix SIMULADO
     chave: ${PIX_CHAVE:pagamentos@sistema-pedidos.example}
     recebedor-nome: ${PIX_RECEBEDOR_NOME:SISTEMA PEDIDOS}
     recebedor-cidade: ${PIX_RECEBEDOR_CIDADE:RECIFE}
+
+security:
+  jwt:
+    # Mesmo segredo do order-service (>= 32 caracteres)
+    secret: ${JWT_SECRET}

@@ -70,16 +70,42 @@ public class PaymentService {
         log.info("Pagamento criado: pedidoId={} metodo={}", payment.getPedidoId(), metodo);
     }
 
+    @Transactional
+    public void cancelarPorPedido(UUID pedidoId) {
+        Optional<Payment> opt = paymentRepository.findByPedidoId(pedidoId);
+        if (opt.isEmpty()) {
+            // Caso raro: order.cancelled chegou antes do order.created ou o pedido não gerou pagamento
+            log.info("Nenhum pagamento encontrado para cancelar: pedidoId={}", pedidoId);
+            return;
+        }
+
+        Payment payment = buscarComLock(opt.get().getId());
+        if (payment.getStatus() == PaymentStatus.AGUARDANDO_PAGAMENTO) {
+            payment.setStatus(PaymentStatus.CANCELADO);
+            paymentRepository.saveAndFlush(payment);
+            log.info("Pagamento cancelado devido ao cancelamento do pedido: pedidoId={} paymentId={}",
+                    pedidoId, payment.getId());
+            return;
+        }
+
+        if (payment.getStatus() == PaymentStatus.APROVADO) {
+            log.warn("ATENÇÃO: pedido cancelado mas pagamento já estava APROVADO (estorno manual necessário): pedidoId={} paymentId={}",
+                    pedidoId, payment.getId());
+        }
+    }
+
     @Transactional(readOnly = true)
-    public PaymentResponse buscarPorPedido(UUID pedidoId) {
-        return paymentRepository.findByPedidoId(pedidoId)
-                .map(PaymentResponse::from)
+    public PaymentResponse buscarPorPedido(UUID pedidoId, UUID usuarioId, boolean isAdmin) {
+        Payment payment = paymentRepository.findByPedidoId(pedidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado para o pedido informado"));
+        exigirDonoOuAdmin(payment, usuarioId, isAdmin);
+        return PaymentResponse.from(payment);
     }
 
     @Transactional
-    public PaymentResponse confirmarPix(UUID id) {
+    public PaymentResponse confirmarPix(UUID id, UUID usuarioId, boolean isAdmin) {
         Payment payment = buscarComLock(id);
+        exigirDonoOuAdmin(payment, usuarioId, isAdmin);
 
         if (payment.getMetodoPagamento() != PaymentMethod.PIX) {
             throw new InvalidPaymentStatusException("O pagamento não é do tipo PIX");
@@ -91,8 +117,9 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponse pagarComCartao(UUID id, CardPaymentRequest request) {
+    public PaymentResponse pagarComCartao(UUID id, CardPaymentRequest request, UUID usuarioId, boolean isAdmin) {
         Payment payment = buscarComLock(id);
+        exigirDonoOuAdmin(payment, usuarioId, isAdmin);
 
         if (!payment.getMetodoPagamento().isCartao()) {
             throw new InvalidPaymentStatusException("O pagamento não é do tipo cartão");
@@ -140,6 +167,13 @@ public class PaymentService {
     private Payment buscarComLock(UUID id) {
         return paymentRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Pagamento não encontrado"));
+    }
+
+    private void exigirDonoOuAdmin(Payment payment, UUID usuarioId, boolean isAdmin) {
+        if (!isAdmin && !payment.getUsuarioId().equals(usuarioId)) {
+            // Retorna 404 para não vazar se o pagamento existe para outro usuário
+            throw new ResourceNotFoundException("Pagamento não encontrado");
+        }
     }
 
     private void exigirAguardandoPagamento(Payment payment) {

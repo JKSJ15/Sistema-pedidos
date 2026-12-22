@@ -15,6 +15,20 @@ import org.springframework.context.annotation.Configuration;
 public class RabbitMQConfig {
 
     private final MessagingProperties props;
+    public static final String ORDER_CANCELLED_QUEUE = "payment.order-cancelled.queue";
+    public static final String ORDER_CANCELLED_RK = "order.cancelled";
+
+    @Bean
+    public Queue orderCancelledQueue() {
+        return QueueBuilder.durable(ORDER_CANCELLED_QUEUE).build();
+    }
+
+    @Bean
+    public Binding orderCancelledBinding(TopicExchange ordersExchange) {
+        return BindingBuilder.bind(orderCancelledQueue())
+                .to(ordersExchange)
+                .with(ORDER_CANCELLED_RK);
+    }
 
     /** Exchange compartilhada com o order-service (a declaração é idempotente se os atributos forem iguais). */
     @Bean

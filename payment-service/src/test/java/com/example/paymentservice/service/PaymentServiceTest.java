@@ -71,6 +71,7 @@ class PaymentServiceTest {
     private final UUID paymentId = UUID.randomUUID();
     private final UUID pedidoId = UUID.randomUUID();
     private final UUID usuarioId = UUID.randomUUID();
+    private final UUID outroUsuarioId = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
@@ -160,6 +161,50 @@ class PaymentServiceTest {
         verifyNoInteractions(pixService, rabbitTemplate);
     }
 
+    // ---------- cancelarPorPedido ----------
+
+    @Test
+    @DisplayName("cancelarPorPedido: cancela pagamento que estava AGUARDANDO_PAGAMENTO")
+    void deveCancelarPagamentoAguardando() {
+        Payment payment = pagamento(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
+        when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        salvarDevolvendoOProprio();
+
+        service.cancelarPorPedido(pedidoId);
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELADO);
+        verify(paymentRepository).saveAndFlush(payment);
+        verifyNoInteractions(rabbitTemplate);
+    }
+
+    @Test
+    @DisplayName("cancelarPorPedido: ignora quando não existe pagamento para o pedido")
+    void deveIgnorarCancelamentoQuandoPagamentoNaoExiste() {
+        when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.empty());
+
+        service.cancelarPorPedido(pedidoId);
+
+        verify(paymentRepository, never()).findByIdForUpdate(any());
+        verify(paymentRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(rabbitTemplate);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"APROVADO", "RECUSADO", "CANCELADO"})
+    @DisplayName("cancelarPorPedido: não altera pagamento que não está AGUARDANDO_PAGAMENTO")
+    void naoDeveAlterarPagamentoJaFinalizadoOuCancelado(PaymentStatus status) {
+        Payment payment = pagamento(PaymentMethod.PIX, status);
+        when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+
+        service.cancelarPorPedido(pedidoId);
+
+        assertThat(payment.getStatus()).isEqualTo(status);
+        verify(paymentRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(rabbitTemplate);
+    }
+
     // ---------- consultas ----------
 
     @ParameterizedTest
@@ -172,12 +217,34 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("buscarPorPedido: retorna o pagamento")
+    @DisplayName("buscarPorPedido: retorna o pagamento para o dono")
     void deveBuscarPorPedido() {
         Payment payment = pagamento(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
         when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.of(payment));
 
-        assertThat(service.buscarPorPedido(pedidoId)).isEqualTo(PaymentResponse.from(payment));
+        assertThat(service.buscarPorPedido(pedidoId, usuarioId, false))
+                .isEqualTo(PaymentResponse.from(payment));
+    }
+
+    @Test
+    @DisplayName("buscarPorPedido: admin pode consultar pagamento de outro usuário")
+    void devePermitirAdminBuscarPagamentoDeOutroUsuario() {
+        Payment payment = pagamento(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
+        when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.of(payment));
+
+        assertThat(service.buscarPorPedido(pedidoId, outroUsuarioId, true))
+                .isEqualTo(PaymentResponse.from(payment));
+    }
+
+    @Test
+    @DisplayName("buscarPorPedido: usuário comum não acessa pagamento de outro (404)")
+    void deveNegarBuscaDePagamentoAlheio() {
+        Payment payment = pagamento(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
+        when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> service.buscarPorPedido(pedidoId, outroUsuarioId, false))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Pagamento não encontrado");
     }
 
     @Test
@@ -185,7 +252,7 @@ class PaymentServiceTest {
     void deveFalharQuandoNaoHaPagamentoParaOPedido() {
         when(paymentRepository.findByPedidoId(pedidoId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.buscarPorPedido(pedidoId))
+        assertThatThrownBy(() -> service.buscarPorPedido(pedidoId, usuarioId, false))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pagamento não encontrado para o pedido informado");
     }
@@ -198,7 +265,7 @@ class PaymentServiceTest {
         Payment payment = existente(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
         salvarDevolvendoOProprio();
 
-        PaymentResponse response = service.confirmarPix(paymentId);
+        PaymentResponse response = service.confirmarPix(paymentId, usuarioId, false);
 
         assertThat(response.status()).isEqualTo(PaymentStatus.APROVADO);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.APROVADO);
@@ -215,7 +282,7 @@ class PaymentServiceTest {
         salvarDevolvendoOProprio();
         TransactionSynchronizationManager.initSynchronization();
         try {
-            service.confirmarPix(paymentId);
+            service.confirmarPix(paymentId, usuarioId, false);
             verifyNoInteractions(rabbitTemplate);
 
             TransactionSynchronizationManager.getSynchronizations()
@@ -236,7 +303,7 @@ class PaymentServiceTest {
         doThrow(new AmqpException("indisponível"))
                 .when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class));
 
-        PaymentResponse response = service.confirmarPix(paymentId);
+        PaymentResponse response = service.confirmarPix(paymentId, usuarioId, false);
 
         assertThat(response.status()).isEqualTo(PaymentStatus.APROVADO);
     }
@@ -246,9 +313,9 @@ class PaymentServiceTest {
     void naoDevePublicarDuasVezes() {
         existente(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
         salvarDevolvendoOProprio();
-        service.confirmarPix(paymentId);
+        service.confirmarPix(paymentId, usuarioId, false);
 
-        assertThatThrownBy(() -> service.confirmarPix(paymentId))
+        assertThatThrownBy(() -> service.confirmarPix(paymentId, usuarioId, false))
                 .isInstanceOf(InvalidPaymentStatusException.class);
 
         verify(paymentRepository, times(1)).saveAndFlush(any(Payment.class));
@@ -257,12 +324,12 @@ class PaymentServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PaymentStatus.class, names = {"APROVADO", "RECUSADO"})
-    @DisplayName("confirmarPix: bloqueia pagamento já finalizado")
+    @EnumSource(value = PaymentStatus.class, names = {"APROVADO", "RECUSADO", "CANCELADO"})
+    @DisplayName("confirmarPix: bloqueia pagamento já finalizado ou cancelado")
     void deveBloquearPixJaFinalizado(PaymentStatus status) {
         Payment payment = existente(PaymentMethod.PIX, status);
 
-        assertThatThrownBy(() -> service.confirmarPix(paymentId))
+        assertThatThrownBy(() -> service.confirmarPix(paymentId, usuarioId, false))
                 .isInstanceOf(InvalidPaymentStatusException.class)
                 .hasMessageContaining("status atual: " + status);
 
@@ -275,9 +342,21 @@ class PaymentServiceTest {
     void deveRejeitarConfirmacaoPixDeCartao(PaymentMethod metodo) {
         Payment payment = existente(metodo, PaymentStatus.AGUARDANDO_PAGAMENTO);
 
-        assertThatThrownBy(() -> service.confirmarPix(paymentId))
+        assertThatThrownBy(() -> service.confirmarPix(paymentId, usuarioId, false))
                 .isInstanceOf(InvalidPaymentStatusException.class)
                 .hasMessage("O pagamento não é do tipo PIX");
+
+        assertInalterado(payment, PaymentStatus.AGUARDANDO_PAGAMENTO);
+    }
+
+    @Test
+    @DisplayName("confirmarPix: usuário comum não confirma pagamento de outro (404)")
+    void deveNegarConfirmacaoPixDeOutroUsuario() {
+        Payment payment = existente(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
+
+        assertThatThrownBy(() -> service.confirmarPix(paymentId, outroUsuarioId, false))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Pagamento não encontrado");
 
         assertInalterado(payment, PaymentStatus.AGUARDANDO_PAGAMENTO);
     }
@@ -287,7 +366,7 @@ class PaymentServiceTest {
     void deveFalharAoConfirmarPixInexistente() {
         when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.confirmarPix(paymentId))
+        assertThatThrownBy(() -> service.confirmarPix(paymentId, usuarioId, false))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pagamento não encontrado");
         verifyNoInteractions(rabbitTemplate);
@@ -307,7 +386,7 @@ class PaymentServiceTest {
         existente(metodo, PaymentStatus.AGUARDANDO_PAGAMENTO);
         salvarDevolvendoOProprio();
 
-        PaymentResponse response = service.pagarComCartao(paymentId, cartao(numero, VALIDADE_FUTURA));
+        PaymentResponse response = service.pagarComCartao(paymentId, cartao(numero, VALIDADE_FUTURA), usuarioId, false);
 
         Payment salvo = pagamentoSalvo();
         assertThat(salvo.getStatus()).isEqualTo(PaymentStatus.APROVADO);
@@ -332,7 +411,7 @@ class PaymentServiceTest {
         existente(PaymentMethod.CARTAO_CREDITO, PaymentStatus.AGUARDANDO_PAGAMENTO);
         salvarDevolvendoOProprio();
 
-        PaymentResponse response = service.pagarComCartao(paymentId, cartao(numero, validade));
+        PaymentResponse response = service.pagarComCartao(paymentId, cartao(numero, validade), usuarioId, false);
 
         Payment salvo = pagamentoSalvo();
         assertThat(salvo.getStatus()).isEqualTo(PaymentStatus.RECUSADO);
@@ -352,18 +431,18 @@ class PaymentServiceTest {
         salvarDevolvendoOProprio();
         String mesAtual = YearMonth.now().format(DateTimeFormatter.ofPattern("MM/yy"));
 
-        PaymentResponse response = service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, mesAtual));
+        PaymentResponse response = service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, mesAtual), usuarioId, false);
 
         assertThat(response.status()).isEqualTo(PaymentStatus.APROVADO);
     }
 
     @ParameterizedTest
-    @EnumSource(value = PaymentStatus.class, names = {"APROVADO", "RECUSADO"})
-    @DisplayName("cartão: bloqueia pagamento já finalizado sem alterar dados nem publicar")
+    @EnumSource(value = PaymentStatus.class, names = {"APROVADO", "RECUSADO", "CANCELADO"})
+    @DisplayName("cartão: bloqueia pagamento já finalizado ou cancelado sem alterar dados nem publicar")
     void deveBloquearCartaoJaFinalizado(PaymentStatus status) {
         Payment payment = existente(PaymentMethod.CARTAO_CREDITO, status);
 
-        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA)))
+        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA), usuarioId, false))
                 .isInstanceOf(InvalidPaymentStatusException.class)
                 .hasMessageContaining("status atual: " + status);
 
@@ -375,9 +454,21 @@ class PaymentServiceTest {
     void deveRejeitarCartaoEmPagamentoPix() {
         Payment payment = existente(PaymentMethod.PIX, PaymentStatus.AGUARDANDO_PAGAMENTO);
 
-        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA)))
+        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA), usuarioId, false))
                 .isInstanceOf(InvalidPaymentStatusException.class)
                 .hasMessage("O pagamento não é do tipo cartão");
+
+        assertInalterado(payment, PaymentStatus.AGUARDANDO_PAGAMENTO);
+    }
+
+    @Test
+    @DisplayName("cartão: usuário comum não paga pagamento de outro (404)")
+    void deveNegarPagamentoCartaoDeOutroUsuario() {
+        Payment payment = existente(PaymentMethod.CARTAO_CREDITO, PaymentStatus.AGUARDANDO_PAGAMENTO);
+
+        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA), outroUsuarioId, false))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Pagamento não encontrado");
 
         assertInalterado(payment, PaymentStatus.AGUARDANDO_PAGAMENTO);
     }
@@ -387,7 +478,7 @@ class PaymentServiceTest {
     void deveFalharAoPagarPagamentoInexistente() {
         when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA)))
+        assertThatThrownBy(() -> service.pagarComCartao(paymentId, cartao(CARTAO_VALIDO, VALIDADE_FUTURA), usuarioId, false))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pagamento não encontrado");
         verifyNoInteractions(rabbitTemplate);
