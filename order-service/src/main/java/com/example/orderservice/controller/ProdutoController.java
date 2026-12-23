@@ -1,11 +1,13 @@
 package com.example.orderservice.controller;
 
+import com.example.orderservice.config.CacheConfig;
 import com.example.orderservice.dto.PageResponse;
 import com.example.orderservice.dto.ProdutoRequest;
 import com.example.orderservice.dto.ProdutoResponse;
 import com.example.orderservice.service.ProdutoService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -25,6 +27,8 @@ public class ProdutoController {
     private final ProdutoService produtoService;
 
     @GetMapping
+    @Cacheable(cacheNames = CacheConfig.PRODUTOS,
+            key = "#pageable.pageNumber + ':' + #pageable.pageSize + ':' + #pageable.sort")
     public PageResponse<ProdutoResponse> listar(
             @PageableDefault(size = 20, sort = "nome", direction = Sort.Direction.ASC) Pageable pageable) {
         return PageResponse.from(produtoService.listarAtivos(pageable));

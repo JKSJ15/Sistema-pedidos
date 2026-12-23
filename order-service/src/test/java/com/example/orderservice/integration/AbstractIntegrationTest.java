@@ -18,6 +18,7 @@ import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
 
@@ -56,9 +58,13 @@ abstract class AbstractIntegrationTest {
     @ServiceConnection
     static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:3-management-alpine");
 
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
     static {
         POSTGRES.start();
         RABBIT.start();
+        REDIS.start();
     }
 
     // Tem precedência sobre o .env importado pelo application.yml
@@ -74,11 +80,16 @@ abstract class AbstractIntegrationTest {
     @Autowired protected JdbcTemplate jdbc;
     @Autowired protected RabbitTemplate rabbitTemplate;
     @Autowired protected AmqpAdmin amqpAdmin;
+    @Autowired protected StringRedisTemplate redis;
     @Autowired private AdminBootstrap adminBootstrap;
 
     @BeforeEach
     void limparDados() {
         jdbc.execute("TRUNCATE TABLE order_items, orders, products, refresh_tokens, users CASCADE");
+        redis.execute((org.springframework.data.redis.core.RedisCallback<Object>) c -> {
+            c.serverCommands().flushDb(); // o TRUNCATE não passa pelo cache
+            return null;
+        });
         amqpAdmin.purgeQueue(RabbitMQConfig.PAYMENT_COMPLETED_QUEUE, false);
         adminBootstrap.run(new DefaultApplicationArguments()); // o TRUNCATE apagou o admin
     }

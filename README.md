@@ -1,7 +1,7 @@
 # Sistema de Pedidos (Microsserviços + RabbitMQ)
 ![CI](https://github.com/JKSJ15/Sistema-pedidos/actions/workflows/ci.yml/badge.svg)
 
-Sistema distribuído de pedidos, catálogo de produtos e pagamentos desenvolvido em **Java 21**, **Spring Boot 3.3**, **PostgreSQL** e **RabbitMQ**.
+Sistema distribuído de pedidos, catálogo de produtos e pagamentos desenvolvido em **Java 21**, **Spring Boot 3.3**, **PostgreSQL**, **RabbitMQ** e **Redis**.
 
 O projeto é estruturado como um **monorepo** contendo dois microsserviços desacoplados que se comunicam de forma assíncrona orientada a eventos:
 
@@ -20,6 +20,7 @@ flowchart LR
     C -->|"2. Pagar Pix ou Cartão (JWT)"| P
     P -->|payment.completed| R
     R -->|atualiza status| O
+    O <-->|cache do catálogo| X[(Redis)]
 ```
 
 **Passo a passo resumido:**
@@ -43,6 +44,7 @@ flowchart LR
 - **Perfil com Resumo de Pedidos (`GET /auth/me`):**
   - Além dos dados do usuário autenticado, retorna os contadores de pedidos **totais**, **pendentes**, **pagos** e **cancelados**.
 - **Catálogo de Produtos:**
+  - Leituras cacheadas no **Redis**, invalidadas quando o produto ou o estoque mudam ([detalhes](docs/API.md#cache-redis)).
   - Listagem paginada (`GET /products`) e busca por ID (`GET /products/{id}`) públicas para produtos ativos.
   - Criação (`POST /products`), atualização (`PUT /products/{id}`) e exclusão lógica (`DELETE /products/{id}`) restritas a `ROLE_ADMIN`.
 - **Pedidos:**
@@ -71,6 +73,7 @@ flowchart LR
 
 ## 🛠️ Stack Tecnológica
 
+- **Cache:** Redis 7, Spring Cache, Spring Data Redis
 - **Linguagem & Framework:** Java 21, Spring Boot 3.3
 - **Segurança:** Spring Security, OAuth2 Resource Server, JWT (`java-jwt` / `NimbusJwtDecoder`), BCrypt
 - **Persistência & Migrations:** Spring Data JPA, Hibernate (`ddl-auto: validate`), PostgreSQL 16, **Flyway**
@@ -91,7 +94,7 @@ sistema-pedidos/
 ├── payment-service/      # API de pagamentos Pix e Cartão (porta 8081)
 │   ├── Dockerfile
 │   └── src/
-├── docker-compose.yml    # PostgreSQL + RabbitMQ + order-service + payment-service
+├── docker-compose.yml    # PostgreSQL + RabbitMQ + Redis + order-service + payment-service
 ├── .env.example          # Modelo de variáveis de ambiente
 └── README.md
 ```
@@ -102,9 +105,13 @@ sistema-pedidos/
 
 Na raiz do monorepo (`sistema-pedidos/`), crie o arquivo `.env` a partir do `.env.example` (ajuste `JWT_SECRET` com pelo menos 32 caracteres — o mesmo segredo é usado pelos dois serviços — além das credenciais do PostgreSQL e RabbitMQ).
 
+```bash
+cp .env.example .env
+```
+
 ### 2. Subir tudo com Docker Compose
 
-Para subir o PostgreSQL, RabbitMQ e os dois microsserviços em containers separados:
+Para subir o PostgreSQL, RabbitMQ, Redis e os dois microsserviços em containers separados:
 
 ```bash
 docker compose up --build -d
@@ -113,12 +120,13 @@ docker compose up --build -d
 - **`order-service`:** `http://localhost:8080`
 - **`payment-service`:** `http://localhost:8081`
 - **PostgreSQL:** `localhost:5433`
+- **Redis:** `localhost:6379`
 - **RabbitMQ (Painel Web):** `http://localhost:15672` (`guest` / `guest`)
 
 
 ## 🧪 Testes e CI
 
-O projeto possui **testes unitários** (JUnit 5 + Mockito) e **testes de integração** com **Testcontainers** (PostgreSQL 16 + RabbitMQ reais) e **Awaitility**, cobrindo:
+O projeto possui **testes unitários** (JUnit 5 + Mockito) e **testes de integração** com **Testcontainers** (PostgreSQL 16, RabbitMQ e Redis reais) e **Awaitility**, cobrindo:
 
 - Fluxos completos de API (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
 - Autenticação JWT, rotação/expiração/revogação de refresh token e validação de propriedade entre usuários.

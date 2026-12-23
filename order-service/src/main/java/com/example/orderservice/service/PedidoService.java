@@ -1,5 +1,6 @@
 package com.example.orderservice.service;
 
+import com.example.orderservice.config.CacheConfig;
 import com.example.orderservice.domain.ItemPedido;
 import com.example.orderservice.domain.Pedido;
 import com.example.orderservice.domain.Produto;
@@ -18,6 +19,7 @@ import com.example.orderservice.repository.PedidoRepository;
 import com.example.orderservice.repository.ProdutoRepository;
 import com.example.orderservice.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,6 +45,7 @@ public class PedidoService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true)
     public PedidoResponse criar(UUID usuarioId, PedidoRequest request) {
         Map<UUID, Integer> quantidades = request.itens().stream()
                 .collect(Collectors.toMap(
@@ -104,6 +107,7 @@ public class PedidoService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true)
     public PedidoResponse cancelar(UUID pedidoId, UUID usuarioId) {
         Pedido pedido = pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
@@ -154,6 +158,8 @@ public class PedidoService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true,
+            condition = "'RECUSADO'.equalsIgnoreCase(#statusPagamento)") // só a recusa devolve estoque
     public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
         Pedido pedido = pedidoRepository.findById(pedidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + pedidoId));

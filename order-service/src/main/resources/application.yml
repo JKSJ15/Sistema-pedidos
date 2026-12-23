@@ -44,6 +44,15 @@ spring:
     baseline-on-migrate: true
     baseline-version: 0
   data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # Curtos de propósito: se o Redis cair, a API segue pelo banco sem travar
+      connect-timeout: 500ms
+      timeout: 500ms
+      repositories:
+        enabled: false
     web:
       pageable:
         default-page-size: 20
@@ -58,6 +67,9 @@ security:
     refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
 
 app:
+  cache:
+    # Tempo máximo que um produto pode ficar em cache
+    ttl: ${CACHE_TTL:5m}
   # Opcional: cria um ADMIN no startup se ambos estiverem definidos
   bootstrap-admin:
     email: ${ADMIN_EMAIL:}
