@@ -3,6 +3,8 @@
 
 Sistema distribuído de pedidos, catálogo de produtos e pagamentos desenvolvido em **Java 21**, **Spring Boot 3.3**, **PostgreSQL**, **RabbitMQ** e **Redis**.
 
+📖 **Swagger:** [order-service](http://localhost:8080/swagger-ui.html) · [payment-service](http://localhost:8081/swagger-ui.html) (com o projeto rodando).
+
 O projeto é estruturado como um **monorepo** contendo dois microsserviços desacoplados que se comunicam de forma assíncrona orientada a eventos:
 
 - **`order-service`** (porta `8080`): Autenticação JWT, catálogo de produtos, criação/cancelamento de pedidos e resumo de pedidos do usuário.
