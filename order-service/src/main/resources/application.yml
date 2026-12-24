@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT_ORDER}
   error:
     include-message: never
     include-stacktrace: never
@@ -7,10 +7,10 @@ server:
 
 spring:
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:guest}}
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASS}
     listener:
       simple:
         default-requeue-rejected: false
@@ -22,11 +22,10 @@ spring:
   config:
     import:
       - optional:file:.env[.properties]
-      - optional:file:../.env[.properties]
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
-    username: ${DB_USER:pedidos_user}
-    password: ${DB_PASSWORD:nova_senha_segura}
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
     show-sql: false
@@ -39,15 +38,15 @@ spring:
         # evita N+1 ao carregar itens/produtos sem quebrar a paginação
         default_batch_fetch_size: 50
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED:true}
     table: flyway_schema_history_orders
     baseline-on-migrate: true
     baseline-version: 0
   data:
     redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD}
       # Curtos de propósito: se o Redis cair, a API segue pelo banco sem travar
       connect-timeout: 500ms
       timeout: 500ms
@@ -60,9 +59,9 @@ spring:
 
 springdoc:
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED}
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED}
     path: /swagger-ui.html
     persist-authorization: true
   # os erros são declarados em cada operação
@@ -72,15 +71,15 @@ security:
   jwt:
     # OBRIGATÓRIO (>= 32 caracteres). Sem valor padrão de propósito.
     secret: ${JWT_SECRET}
-    issuer: ${JWT_ISSUER:order-service}
-    access-token-ttl: ${JWT_ACCESS_TTL:15m}
-    refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+    issuer: ${JWT_ISSUER}
+    access-token-ttl: ${JWT_ACCESS_TTL}
+    refresh-token-ttl: ${JWT_REFRESH_TTL}
 
 app:
   cache:
     # Tempo máximo que um produto pode ficar em cache
-    ttl: ${CACHE_TTL:5m}
+    ttl: ${CACHE_TTL}
   # Opcional: cria um ADMIN no startup se ambos estiverem definidos
   bootstrap-admin:
-    email: ${ADMIN_EMAIL:}
-    password: ${ADMIN_PASSWORD:}
+    email: ${ADMIN_EMAIL}
+    password: ${ADMIN_PASSWORD}

@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8081}
+  port: ${SERVER_PORT_PAYMENT}
   error:
     include-message: never
     include-stacktrace: never
@@ -11,34 +11,31 @@ spring:
   config:
     import:
       - optional:file:.env[.properties]
-      - optional:file:../.env[.properties]
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
-    username: ${DB_USER:postgres}
-    password: ${DB_PASSWORD:jakson123}
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
     show-sql: false
     hibernate:
-      # Em produção: Flyway/Liquibase + "validate"
       ddl-auto: validate
     properties:
       hibernate:
         format_sql: true
         jdbc.time_zone: UTC
   flyway:
-    enabled: true
+    enabled: ${FLYWAY_ENABLED}
     table: flyway_schema_history_payments
     baseline-on-migrate: true
     baseline-version: 0
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:guest}}
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASS}
     listener:
       simple:
-        # falhou após as tentativas -> vai para a DLQ (não fica em loop infinito)
         default-requeue-rejected: false
         retry:
           enabled: true
@@ -57,22 +54,19 @@ app:
     order-cancelled-queue: payment.order-cancelled.queue
     order-cancelled-routing-key: order.cancelled
   pix:
-    # Dados do recebedor usados no payload Pix SIMULADO
-    chave: ${PIX_CHAVE:pagamentos@sistema-pedidos.example}
-    recebedor-nome: ${PIX_RECEBEDOR_NOME:SISTEMA PEDIDOS}
-    recebedor-cidade: ${PIX_RECEBEDOR_CIDADE:RECIFE}
+    chave: ${PIX_CHAVE}
+    recebedor-nome: ${PIX_RECEBEDOR_NOME}
+    recebedor-cidade: ${PIX_RECEBEDOR_CIDADE}
 
 springdoc:
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED}
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED}
     path: /swagger-ui.html
     persist-authorization: true
-  # os erros são declarados em cada operação
   override-with-generic-response: false
 
 security:
   jwt:
-    # Mesmo segredo do order-service (>= 32 caracteres)
     secret: ${JWT_SECRET}
