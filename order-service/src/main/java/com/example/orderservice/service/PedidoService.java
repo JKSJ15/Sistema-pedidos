@@ -109,7 +109,7 @@ public class PedidoService {
     @Transactional
     @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true)
     public PedidoResponse cancelar(UUID pedidoId, UUID usuarioId) {
-        Pedido pedido = pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)
+        Pedido pedido = pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
 
         if (pedido.getStatus() != StatusPedido.PENDENTE) {
@@ -161,7 +161,7 @@ public class PedidoService {
     @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true,
             condition = "'RECUSADO'.equalsIgnoreCase(#statusPagamento)") // só a recusa devolve estoque
     public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
-        Pedido pedido = pedidoRepository.findById(pedidoId)
+        Pedido pedido = pedidoRepository.findByIdForUpdate(pedidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + pedidoId));
         Usuario usuario = pedido.getUsuario();
 

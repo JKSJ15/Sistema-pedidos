@@ -34,4 +34,7 @@ public class Produto {
     @Column(nullable = false)
     @Builder.Default
     private Boolean ativo = true;
+
+    @Version
+    private Long version;
 }
