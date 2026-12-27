@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,7 +80,7 @@ class PedidoServiceTest {
     // ---------- criar ----------
 
     @Test
-    @DisplayName("criar: consolida itens repetidos, calcula total no servidor, reserva estoque e publica o evento")
+    @DisplayName("criar: consolida itens repetidos, ordena IDs para lock, calcula total no servidor, reserva estoque e publica o evento")
     void deveCriarPedido() {
         // Arrange
         Produto teclado = produto("Teclado", "100.00", 10);
@@ -104,7 +105,8 @@ class PedidoServiceTest {
 
         // Assert
         verify(produtoRepository).findAtivosByIdInForUpdate(idsCaptor.capture());
-        assertThat(idsCaptor.getValue()).containsExactly(teclado.getId(), mouse.getId());
+        List<UUID> esperados = Stream.of(teclado.getId(), mouse.getId()).sorted().toList();
+        assertThat(idsCaptor.getValue()).containsExactlyElementsOf(esperados);
 
         verify(pedidoRepository).save(pedidoCaptor.capture());
         Pedido salvo = pedidoCaptor.getValue();
@@ -121,11 +123,10 @@ class PedidoServiceTest {
 
         assertThat(teclado.getQuantidadeEstoque()).isEqualTo(5);
         assertThat(mouse.getQuantidadeEstoque()).isEqualTo(4);
-        assertThat(usuario.getPedidosTotais()).isEqualTo(1);
-        assertThat(usuario.getPedidosPendentes()).isEqualTo(1);
 
-        InOrder ordem = inOrder(pedidoRepository, eventPublisher);
+        InOrder ordem = inOrder(pedidoRepository, usuarioRepository, eventPublisher);
         ordem.verify(pedidoRepository).save(salvo);
+        ordem.verify(usuarioRepository).registrarCriacao(usuarioId);
         ordem.verify(eventPublisher).publishEvent(eventoCaptor.capture());
         assertThat(eventoCaptor.getValue())
                 .isEqualTo(new OrderCreatedEvent(pedidoId, usuarioId, salvo.getValorTotal(), "PIX"));
@@ -147,6 +148,7 @@ class PedidoServiceTest {
         service.criar(usuarioId, pedidoDe(produto.getId(), 3));
 
         assertThat(produto.getQuantidadeEstoque()).isZero();
+        verify(usuarioRepository).registrarCriacao(usuarioId);
     }
 
     @Test
@@ -166,7 +168,6 @@ class PedidoServiceTest {
                 .isInstanceOf(InsufficientStockException.class)
                 .hasMessage("Estoque insuficiente para 'Monitor': disponível 3, solicitado 4");
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
-        assertThat(usuario.getPedidosTotais()).isZero();
         verifyNoInteractions(pedidoRepository, eventPublisher);
     }
 
@@ -215,12 +216,12 @@ class PedidoServiceTest {
     // ---------- cancelar ----------
 
     @Test
-    @DisplayName("cancelar: dentro de 24h estorna o estoque, muda o status, atualiza contadores e publica evento")
+    @DisplayName("cancelar: dentro de 24h estorna o estoque, muda o status, atualiza contadores atomicamente e publica evento")
     void deveCancelarDentroDoPrazo() {
         Produto produto = produto("Teclado", "100.00", 3);
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now().minusHours(23), produto, 2);
-        when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
         when(produtoRepository.findAllByIdInForUpdate(List.of(produto.getId()))).thenReturn(List.of(produto));
 
         PedidoResponse response = service.cancelar(pedidoId, usuarioId);
@@ -228,8 +229,7 @@ class PedidoServiceTest {
         assertThat(response.status()).isEqualTo(StatusPedido.CANCELADO);
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.CANCELADO);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(5);
-        assertThat(usuario.getPedidosPendentes()).isZero();
-        assertThat(usuario.getPedidosCancelados()).isEqualTo(1);
+        verify(usuarioRepository).registrarCancelamento(usuarioId);
         verify(eventPublisher).publishEvent(new OrderCancelledEvent(pedidoId));
     }
 
@@ -238,13 +238,14 @@ class PedidoServiceTest {
     void deveCancelarMesmoSemOProduto() {
         Produto produto = produto("Removido", "10.00", 3);
         Pedido pedido = pedido(usuario(1), StatusPedido.PENDENTE, LocalDateTime.now(), produto, 2);
-        when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
         when(produtoRepository.findAllByIdInForUpdate(List.of(produto.getId()))).thenReturn(List.of());
 
         service.cancelar(pedidoId, usuarioId);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.CANCELADO);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
+        verify(usuarioRepository).registrarCancelamento(usuarioId);
         verify(eventPublisher).publishEvent(new OrderCancelledEvent(pedidoId));
     }
 
@@ -254,14 +255,14 @@ class PedidoServiceTest {
         Produto produto = produto("Teclado", "100.00", 3);
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now().minusHours(25), produto, 2);
-        when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
 
         assertThatThrownBy(() -> service.cancelar(pedidoId, usuarioId))
                 .isInstanceOf(OrderTimeBeforeOneDayException.class)
                 .hasMessage("Pedidos só podem ser cancelados dentro de 24 horas após a criação");
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.PENDENTE);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(3);
-        assertThat(usuario.getPedidosPendentes()).isEqualTo(1);
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
@@ -270,23 +271,25 @@ class PedidoServiceTest {
     @DisplayName("cancelar: só permite pedidos PENDENTES")
     void deveBloquearCancelamentoForaDoStatusPermitido(StatusPedido status) {
         Pedido pedido = pedido(usuario(0), status, LocalDateTime.now(), produto("Mouse", "10.00", 3), 1);
-        when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
 
         assertThatThrownBy(() -> service.cancelar(pedidoId, usuarioId))
                 .isInstanceOf(InvalidOrderStatusException.class)
                 .hasMessageContaining("status atual: " + status);
         assertThat(pedido.getStatus()).isEqualTo(status);
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
     @Test
     @DisplayName("cancelar: pedido inexistente ou de outro usuário")
     void deveFalharAoCancelarPedidoNaoEncontrado() {
-        when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.empty());
+        when(pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.cancelar(pedidoId, usuarioId))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pedido não encontrado");
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository, eventPublisher);
     }
 
@@ -298,13 +301,13 @@ class PedidoServiceTest {
     void deveMarcarComoPago(String statusPagamento) {
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now(), produto("Mouse", "10.00", 3), 1);
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.of(pedido));
 
         service.atualizarStatusPorPagamento(pedidoId, statusPagamento);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.PAGO);
-        assertThat(usuario.getPedidosPendentes()).isZero();
-        assertThat(usuario.getPedidosPagos()).isEqualTo(1);
+        verify(usuarioRepository).registrarPagamento(usuarioId);
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository);
     }
 
@@ -315,15 +318,15 @@ class PedidoServiceTest {
         Produto produto = produto("Mouse", "10.00", 3);
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now(), produto, 2);
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.of(pedido));
         when(produtoRepository.findAllByIdInForUpdate(List.of(produto.getId()))).thenReturn(List.of(produto));
 
         service.atualizarStatusPorPagamento(pedidoId, statusPagamento);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.CANCELADO);
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(5);
-        assertThat(usuario.getPedidosPendentes()).isZero();
-        assertThat(usuario.getPedidosCancelados()).isEqualTo(1);
+        verify(usuarioRepository).registrarCancelamento(usuarioId);
+        verify(usuarioRepository, never()).registrarPagamento(any());
     }
 
     @Test
@@ -332,14 +335,14 @@ class PedidoServiceTest {
         Produto produto = produto("Mouse", "10.00", 3);
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now(), produto, 2);
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.of(pedido));
         when(produtoRepository.findAllByIdInForUpdate(List.of(produto.getId()))).thenReturn(List.of(produto));
 
         service.atualizarStatusPorPagamento(pedidoId, "RECUSADO");
         service.atualizarStatusPorPagamento(pedidoId, "RECUSADO");
 
         assertThat(produto.getQuantidadeEstoque()).isEqualTo(5);
-        assertThat(usuario.getPedidosCancelados()).isEqualTo(1);
+        verify(usuarioRepository).registrarCancelamento(usuarioId);
         verify(produtoRepository).findAllByIdInForUpdate(List.of(produto.getId()));
     }
 
@@ -349,15 +352,14 @@ class PedidoServiceTest {
     void deveIgnorarPedidoJaProcessado(StatusPedido status) {
         Usuario usuario = usuario(0);
         Pedido pedido = pedido(usuario, status, LocalDateTime.now(), produto("Mouse", "10.00", 3), 1);
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.of(pedido));
 
         service.atualizarStatusPorPagamento(pedidoId, "APROVADO");
         service.atualizarStatusPorPagamento(pedidoId, "RECUSADO");
 
         assertThat(pedido.getStatus()).isEqualTo(status);
-        assertThat(usuario.getPedidosPendentes()).isZero();
-        assertThat(usuario.getPedidosPagos()).isZero();
-        assertThat(usuario.getPedidosCancelados()).isZero();
+        verify(usuarioRepository, never()).registrarPagamento(any());
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository);
     }
 
@@ -368,23 +370,26 @@ class PedidoServiceTest {
     void deveIgnorarStatusDesconhecido(String statusPagamento) {
         Usuario usuario = usuario(1);
         Pedido pedido = pedido(usuario, StatusPedido.PENDENTE, LocalDateTime.now(), produto("Mouse", "10.00", 3), 1);
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.of(pedido));
 
         service.atualizarStatusPorPagamento(pedidoId, statusPagamento);
 
         assertThat(pedido.getStatus()).isEqualTo(StatusPedido.PENDENTE);
-        assertThat(usuario.getPedidosPendentes()).isEqualTo(1);
+        verify(usuarioRepository, never()).registrarPagamento(any());
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository);
     }
 
     @Test
     @DisplayName("pagamento de pedido inexistente lança exceção")
     void deveFalharQuandoPedidoDoPagamentoNaoExiste() {
-        when(pedidoRepository.findById(pedidoId)).thenReturn(Optional.empty());
+        when(pedidoRepository.findByIdForUpdate(pedidoId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.atualizarStatusPorPagamento(pedidoId, "APROVADO"))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessage("Pedido não encontrado: " + pedidoId);
+        verify(usuarioRepository, never()).registrarPagamento(any());
+        verify(usuarioRepository, never()).registrarCancelamento(any());
         verifyNoInteractions(produtoRepository);
     }
 
@@ -405,13 +410,14 @@ class PedidoServiceTest {
     }
 
     @Test
-    @DisplayName("buscarDoUsuario: retorna o pedido do próprio usuário")
+    @DisplayName("buscarDoUsuario: retorna o pedido do próprio usuário sem lock")
     void deveBuscarPedidoDoUsuario() {
         Pedido pedido = pedido(usuario(1), StatusPedido.PENDENTE, LocalDateTime.now(), produto("Mouse", "10.00", 3), 2);
         when(pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)).thenReturn(Optional.of(pedido));
 
         assertThat(service.buscarDoUsuario(pedidoId, usuarioId)).isEqualTo(PedidoResponse.from(pedido));
-        verify(pedidoRepository, never()).findById(pedidoId);
+        verify(pedidoRepository, never()).findByIdAndUsuarioIdForUpdate(any(), any());
+        verify(pedidoRepository, never()).findByIdForUpdate(pedidoId);
     }
 
     @Test
