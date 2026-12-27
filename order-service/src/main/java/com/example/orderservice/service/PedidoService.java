@@ -54,9 +54,10 @@ public class PedidoService {
                         Integer::sum,
                         LinkedHashMap::new));
 
-        Map<UUID, Produto> produtos = produtoRepository
-                .findAtivosByIdInForUpdate(quantidades.keySet()).stream()
-                .collect(Collectors.toMap(Produto::getId, Function.identity()));
+        List<UUID> produtoIds = quantidades.keySet().stream().sorted().toList();
+
+        Map<UUID, Produto> produtos = produtoRepository.findAtivosByIdInForUpdate(produtoIds).stream()
+        .collect(Collectors.toMap(Produto::getId, Function.identity()));
 
         Usuario usuario = usuarioRepository.getReferenceById(usuarioId);
 
@@ -92,8 +93,7 @@ public class PedidoService {
         pedido.setValorTotal(total);
         pedidoRepository.save(pedido);
 
-        usuario.setPedidosTotais(usuario.getPedidosTotais() + 1);
-        usuario.setPedidosPendentes(usuario.getPedidosPendentes() + 1);
+        usuarioRepository.registrarCriacao(usuarioId);
 
         // Só será enviado ao RabbitMQ após o commit (ver OrderEventPublisher)
         eventPublisher.publishEvent(new OrderCreatedEvent(
@@ -109,7 +109,7 @@ public class PedidoService {
     @Transactional
     @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true)
     public PedidoResponse cancelar(UUID pedidoId, UUID usuarioId) {
-        Pedido pedido = pedidoRepository.findByIdAndUsuarioId(pedidoId, usuarioId)
+        Pedido pedido = pedidoRepository.findByIdAndUsuarioIdForUpdate(pedidoId, usuarioId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado"));
 
         if (pedido.getStatus() != StatusPedido.PENDENTE) {
@@ -123,6 +123,7 @@ public class PedidoService {
         List<UUID> produtoIds = pedido.getItens().stream()
                 .map(item -> item.getProduto().getId())
                 .distinct()
+                .sorted()
                 .toList();
 
         Map<UUID, Produto> produtosLocked = produtoRepository.findAllByIdInForUpdate(produtoIds).stream()
@@ -136,9 +137,7 @@ public class PedidoService {
         }
 
         pedido.setStatus(StatusPedido.CANCELADO);
-        Usuario usuario = pedido.getUsuario();
-        usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
-        usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
+        usuarioRepository.registrarCancelamento(usuarioId);
 
         eventPublisher.publishEvent(new OrderCancelledEvent(pedido.getId()));
 
@@ -161,9 +160,9 @@ public class PedidoService {
     @CacheEvict(cacheNames = {CacheConfig.PRODUTO, CacheConfig.PRODUTOS}, allEntries = true,
             condition = "'RECUSADO'.equalsIgnoreCase(#statusPagamento)") // só a recusa devolve estoque
     public void atualizarStatusPorPagamento(UUID pedidoId, String statusPagamento) {
-        Pedido pedido = pedidoRepository.findById(pedidoId)
+        Pedido pedido = pedidoRepository.findByIdForUpdate(pedidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + pedidoId));
-        Usuario usuario = pedido.getUsuario();
+        UUID usuario = pedido.getUsuario().getId();
 
         // Idempotência: se o pedido já saiu de PENDENTE (ex: reentrega do RabbitMQ), ignora
         if (pedido.getStatus() != StatusPedido.PENDENTE) {
@@ -172,8 +171,7 @@ public class PedidoService {
 
         if ("APROVADO".equalsIgnoreCase(statusPagamento)) {
             pedido.setStatus(StatusPedido.PAGO);
-            usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
-            usuario.setPedidosPagos(usuario.getPedidosPagos() + 1);
+            usuarioRepository.registrarPagamento(usuario);
             return;
         }
 
@@ -181,6 +179,7 @@ public class PedidoService {
             List<UUID> produtoIds = pedido.getItens().stream()
                     .map(item -> item.getProduto().getId())
                     .distinct()
+                    .sorted()
                     .toList();
 
             Map<UUID, Produto> produtosLocked = produtoRepository.findAllByIdInForUpdate(produtoIds).stream()
@@ -192,8 +191,7 @@ public class PedidoService {
                     produto.setQuantidadeEstoque(produto.getQuantidadeEstoque() + item.getQuantidade());
                 }
             }
-            usuario.setPedidosPendentes(usuario.getPedidosPendentes() - 1);
-            usuario.setPedidosCancelados(usuario.getPedidosCancelados() + 1);
+            usuarioRepository.registrarCancelamento(usuario);
             pedido.setStatus(StatusPedido.CANCELADO);
         }
     }
