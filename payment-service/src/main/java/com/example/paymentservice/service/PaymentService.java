@@ -3,6 +3,7 @@ package com.example.paymentservice.service;
 import com.example.paymentservice.domain.Payment;
 import com.example.paymentservice.domain.PaymentMethod;
 import com.example.paymentservice.domain.PaymentStatus;
+import com.example.paymentservice.domain.PedidoCanceladoTombstone;
 import com.example.paymentservice.dto.CardPaymentRequest;
 import com.example.paymentservice.dto.OrderCreatedEvent;
 import com.example.paymentservice.dto.PaymentResponse;
@@ -11,6 +12,7 @@ import com.example.paymentservice.exception.InvalidPaymentStatusException;
 import com.example.paymentservice.exception.ResourceNotFoundException;
 import com.example.paymentservice.messaging.PaymentEventPublisher;
 import com.example.paymentservice.repository.PaymentRepository;
+import com.example.paymentservice.repository.PedidoCanceladoTombstoneRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -31,6 +33,7 @@ public class PaymentService {
     static final String MOTIVO_EXPIRADO = "Cartão expirado";
 
     private final PaymentRepository paymentRepository;
+    private final PedidoCanceladoTombstoneRepository pedidoCanceladoTombstoneRepository;
     private final PixService pixService;
     private final PaymentEventPublisher eventPublisher;
 
@@ -39,13 +42,19 @@ public class PaymentService {
     }
 
     /**
-     * Chamado pelo listener. Idempotente: se já existe pagamento para o pedido, ignora.
+     * Chamado pelo listener. Idempotente: se já existe pagamento para o pedido
+     * ou tombstone de cancelamento antecipado, ignora.
      * Lança IllegalArgumentException se o método de pagamento for desconhecido.
      */
     @Transactional
     public void processarPedidoCriado(OrderCreatedEvent event) {
         if (paymentRepository.existsByPedidoId(event.pedidoId())) {
             log.info("Pagamento já existe para pedidoId={}; mensagem ignorada", event.pedidoId());
+            return;
+        }
+        if (pedidoCanceladoTombstoneRepository.existsById(event.pedidoId())) {
+            log.info("Pedido cancelado anteriormente (tombstone encontrado); ignorando criação de pagamento para pedidoId={}",
+                    event.pedidoId());
             return;
         }
 
@@ -75,7 +84,12 @@ public class PaymentService {
         Optional<Payment> opt = paymentRepository.findByPedidoId(pedidoId);
         if (opt.isEmpty()) {
             // Caso raro: order.cancelled chegou antes do order.created ou o pedido não gerou pagamento
-            log.info("Nenhum pagamento encontrado para cancelar: pedidoId={}", pedidoId);
+            if (pedidoCanceladoTombstoneRepository.existsById(pedidoId)) {
+                log.info("Tombstone já existe para pedidoId={}; cancelamento duplicado ignorado", pedidoId);
+                return;
+            }
+            log.info("Nenhum pagamento encontrado para cancelar; gravando tombstone para pedidoId={}", pedidoId);
+            pedidoCanceladoTombstoneRepository.saveAndFlush(new PedidoCanceladoTombstone(pedidoId));
             return;
         }
 

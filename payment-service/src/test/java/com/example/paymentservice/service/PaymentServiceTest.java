@@ -48,6 +48,7 @@ import com.example.paymentservice.exception.InvalidPaymentStatusException;
 import com.example.paymentservice.exception.ResourceNotFoundException;
 import com.example.paymentservice.messaging.PaymentEventPublisher;
 import com.example.paymentservice.repository.PaymentRepository;
+import com.example.paymentservice.repository.PedidoCanceladoTombstoneRepository;
 
 /**
  * Usa o PaymentEventPublisher real com um RabbitTemplate mockado, para validar
@@ -65,6 +66,7 @@ class PaymentServiceTest {
     @Mock private PaymentRepository paymentRepository;
     @Mock private PixService pixService;
     @Mock private RabbitTemplate rabbitTemplate;
+    @Mock private PedidoCanceladoTombstoneRepository pedidoCanceladoTombstoneRepository;
 
     private PaymentService service;
 
@@ -77,7 +79,7 @@ class PaymentServiceTest {
     void setUp() {
         MessagingProperties props = new MessagingProperties(EXCHANGE, "payment.order-created.queue",
                 "order.created", ROUTING_KEY, "payment.dlx", "payment.order-created.dlq");
-        service = new PaymentService(paymentRepository, pixService,
+        service = new PaymentService(paymentRepository, pedidoCanceladoTombstoneRepository, pixService,
                 new PaymentEventPublisher(rabbitTemplate, props));
     }
 

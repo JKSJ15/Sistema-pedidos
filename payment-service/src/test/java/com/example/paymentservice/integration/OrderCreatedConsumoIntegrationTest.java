@@ -21,7 +21,7 @@ class OrderCreatedConsumoIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForList(
                 "select version from flyway_schema_history_payments where success and type = 'SQL' order by installed_rank",
                 String.class))
-                .containsExactly("1", "2");
+                .containsExactly("1", "2", "3");
     }
 
     @Test
