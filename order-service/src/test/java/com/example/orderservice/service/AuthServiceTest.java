@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.example.orderservice.dto.RefreshTokenResult;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -93,7 +94,7 @@ class AuthServiceTest {
     void deveFazerLogin() {
         Usuario usuario = usuario();
         when(usuarios.findByEmail("ana@exemplo.com")).thenReturn(Optional.of(usuario));
-        when(refreshTokenService.criar(usuario)).thenReturn(refreshToken(usuario, "refresh"));
+        when(refreshTokenService.criar(usuario)).thenReturn(refreshTokenResult(usuario, "refresh"));
         when(jwtService.generateAccessToken(usuario)).thenReturn("access");
 
         TokenResponse response = service.login(new LoginRequest(" ANA@exemplo.com ", "senha-secreta"));
@@ -127,7 +128,7 @@ class AuthServiceTest {
     @DisplayName("refresh: rotaciona o token (sem espaços) e emite um novo par")
     void deveRenovarTokens() {
         Usuario usuario = usuario();
-        when(refreshTokenService.rotacionar("antigo")).thenReturn(refreshToken(usuario, "novo"));
+        when(refreshTokenService.rotacionar("antigo")).thenReturn(refreshTokenResult(usuario, "novo"));
         when(jwtService.generateAccessToken(usuario)).thenReturn("access");
 
         TokenResponse response = service.refresh(new RefreshTokenRequest(" antigo "));
@@ -189,7 +190,11 @@ class AuthServiceTest {
                 .build();
     }
 
-    private static RefreshToken refreshToken(Usuario usuario, String valor) {
-        return RefreshToken.builder().usuario(usuario).token(valor).build();
+    private static RefreshTokenResult refreshTokenResult(Usuario usuario, String rawToken) {
+        RefreshToken entity = RefreshToken.builder()
+                .usuario(usuario)
+                .token("hash-" + rawToken)
+                .build();
+        return new RefreshTokenResult(rawToken, entity);
     }
 }

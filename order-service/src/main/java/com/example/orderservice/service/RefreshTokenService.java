@@ -3,8 +3,11 @@ package com.example.orderservice.service;
 import com.example.orderservice.config.JwtProperties;
 import com.example.orderservice.domain.RefreshToken;
 import com.example.orderservice.domain.Usuario;
+import com.example.orderservice.dto.RefreshTokenResult;
 import com.example.orderservice.exception.InvalidRefreshTokenException;
 import com.example.orderservice.repository.RefreshTokenRepository;
+import com.example.orderservice.util.TokenHashUtil;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -23,30 +26,35 @@ public class RefreshTokenService {
     private final JwtProperties props;
 
     @Transactional
-    public RefreshToken criar(Usuario usuario) {
+    public RefreshTokenResult criar(Usuario usuario) {
+        String rawToken = UUID.randomUUID().toString();
+        String hashedToken = TokenHashUtil.sha256(rawToken);
+
         RefreshToken refreshToken = RefreshToken.builder()
-                .token(UUID.randomUUID().toString())
+                .token(hashedToken) // No banco vai APENAS o hash
                 .usuario(usuario)
                 .expiraEm(Instant.now().plus(props.refreshTokenTtl()))
                 .build();
-        return refreshTokenRepository.save(refreshToken);
+
+        RefreshToken salvo = refreshTokenRepository.save(refreshToken);
+
+        // Retorna o rawToken para o Controller enviar ao cliente (cookie/JSON)
+        return new RefreshTokenResult(rawToken, salvo);
     }
 
-    /**
-     * Valida o token e aplica rotação: o token apresentado é consumido (uso único)
-     * e um novo é emitido. O delete atômico impede que dois requests reutilizem o mesmo token.
-     */
     @Transactional(noRollbackFor = InvalidRefreshTokenException.class)
-    public RefreshToken rotacionar(String tokenApresentado) {
-        RefreshToken atual = refreshTokenRepository.findByToken(tokenApresentado)
+    public RefreshTokenResult rotacionar(String tokenApresentado) {
+        String hashedToken = TokenHashUtil.sha256(tokenApresentado);
+
+        RefreshToken atual = refreshTokenRepository.findByToken(hashedToken)
                 .orElseThrow(InvalidRefreshTokenException::new);
 
         if (atual.estaExpirado()) {
-            refreshTokenRepository.deleteByTokenValue(tokenApresentado);
+            refreshTokenRepository.deleteByTokenValue(hashedToken);
             throw new InvalidRefreshTokenException();
         }
 
-        int removidos = refreshTokenRepository.deleteByTokenValue(tokenApresentado);
+        int removidos = refreshTokenRepository.deleteByTokenValue(hashedToken);
         if (removidos == 0) {
             throw new InvalidRefreshTokenException();
         }
@@ -55,7 +63,8 @@ public class RefreshTokenService {
 
     @Transactional
     public void revogar(String token) {
-        refreshTokenRepository.deleteByTokenValue(token);
+        String hashedToken = TokenHashUtil.sha256(token);
+        refreshTokenRepository.deleteByTokenValue(hashedToken);
     }
 
     @Transactional

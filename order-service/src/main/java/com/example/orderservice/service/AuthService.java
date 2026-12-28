@@ -1,6 +1,5 @@
 package com.example.orderservice.service;
 
-import com.example.orderservice.domain.RefreshToken;
 import com.example.orderservice.domain.Role;
 import com.example.orderservice.domain.Usuario;
 import com.example.orderservice.dto.*;
@@ -52,12 +51,13 @@ public class AuthService {
                 new UsernamePasswordAuthenticationToken(email, request.senha()));
 
         Usuario usuario = usuarios.findByEmail(email).orElseThrow();
-        return emitirTokens(usuario, refreshTokenService.criar(usuario));
+        RefreshTokenResult refreshTokenResult = refreshTokenService.criar(usuario);
+        return emitirTokens(usuario, refreshTokenResult.rawToken());
     }
 
     public TokenResponse refresh(RefreshTokenRequest request) {
-        RefreshToken novo = refreshTokenService.rotacionar(request.refreshToken().trim());
-        return emitirTokens(novo.getUsuario(), novo);
+        RefreshTokenResult refreshTokenResult = refreshTokenService.rotacionar(request.refreshToken().trim());
+        return emitirTokens(refreshTokenResult.entity().getUsuario(), refreshTokenResult.rawToken());
     }
 
     public void logout(LogoutRequest request) {
@@ -75,8 +75,8 @@ public class AuthService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
     }
 
-    private TokenResponse emitirTokens(Usuario usuario, RefreshToken refreshToken) {
-        return new TokenResponse(jwtService.generateAccessToken(usuario), refreshToken.getToken());
+    private TokenResponse emitirTokens(Usuario usuario, String refreshToken) {
+        return new TokenResponse(jwtService.generateAccessToken(usuario), refreshToken);
     }
 
     private static String normalizar(String email) {
