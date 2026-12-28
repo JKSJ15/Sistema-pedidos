@@ -76,3 +76,4 @@ security:
   jwt:
     # Mesmo segredo do order-service (>= 32 caracteres)
     secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER}
