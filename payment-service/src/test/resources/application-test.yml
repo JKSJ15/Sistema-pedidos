@@ -1,0 +1,4 @@
+security:
+  jwt:
+    secret: uma-chave-secreta-de-teste-com-pelo-menos-32-caracteres-123456
+    issuer: test-issuer
