@@ -17,10 +17,19 @@ public class RabbitMQConfig {
     private final MessagingProperties props;
     public static final String ORDER_CANCELLED_QUEUE = "payment.order-cancelled.queue";
     public static final String ORDER_CANCELLED_RK = "order.cancelled";
+    public static final String ORDER_CANCELLED_DLQ = "payment.order-cancelled.dlq";
 
     @Bean
     public Queue orderCancelledQueue() {
-        return QueueBuilder.durable(ORDER_CANCELLED_QUEUE).build();
+        return QueueBuilder.durable(ORDER_CANCELLED_QUEUE)
+                .deadLetterExchange(props.deadLetterExchange())
+                .deadLetterRoutingKey(ORDER_CANCELLED_DLQ)
+                .build();
+    }
+
+    @Bean
+    public Queue orderCancelledDlq() {
+        return QueueBuilder.durable(ORDER_CANCELLED_DLQ).build();
     }
 
     @Bean
@@ -28,6 +37,13 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(orderCancelledQueue())
                 .to(ordersExchange)
                 .with(ORDER_CANCELLED_RK);
+    }
+
+    @Bean
+    public Binding orderCancelledDlqBinding() {
+        return BindingBuilder.bind(orderCancelledDlq())
+                .to(deadLetterExchange())
+                .with(ORDER_CANCELLED_DLQ);
     }
 
     /** Exchange compartilhada com o order-service (a declaração é idempotente se os atributos forem iguais). */
