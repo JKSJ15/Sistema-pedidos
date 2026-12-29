@@ -7,6 +7,8 @@ import com.example.orderservice.exception.InvalidOrderStatusException;
 import com.example.orderservice.exception.InvalidRefreshTokenException;
 import com.example.orderservice.exception.OrderTimeBeforeOneDayException;
 import com.example.orderservice.exception.ResourceNotFoundException;
+import com.example.orderservice.exception.TooManyRequestsException;
+
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -80,6 +82,21 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest req) {
         log.warn("Violação de integridade: {}", ex.getMostSpecificCause().getMessage());
         return build(HttpStatus.CONFLICT, "Conflito com dados existentes", req, null);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ApiError> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest req) {
+        ApiError body = new ApiError(
+                Instant.now(),
+                HttpStatus.TOO_MANY_REQUESTS.value(),
+                HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(),
+                ex.getMessage(),
+                req.getRequestURI(),
+                null
+        );
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(body);
     }
 
     @ExceptionHandler(Exception.class)

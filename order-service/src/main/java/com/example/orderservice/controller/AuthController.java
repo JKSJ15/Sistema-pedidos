@@ -8,8 +8,15 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import com.example.orderservice.config.AuthenticatedUser;
 import com.example.orderservice.dto.*;
 import com.example.orderservice.service.AuthService;
+import com.example.orderservice.service.RateLimitService;
+
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+
+import java.time.Duration;
+import java.util.Locale;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,13 +29,21 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+    private final RateLimitService rateLimitService;
 
     @Operation(summary = "Cadastrar usuário")
     @ApiResponse(responseCode = "400", description = "Dados inválidos")
     @ApiResponse(responseCode = "409", description = "E-mail já cadastrado")
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public ResponseEntity<UsuarioResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<UsuarioResponse> register(@Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
+        String chave = "register:" + extrairIp(httpRequest);
+        rateLimitService.verificarLimite(
+                chave,
+                5,
+                Duration.ofHours(1),
+                "Limite de cadastros atingido. Tenta novamente mais tarde."
+        );
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
     }
 
@@ -37,8 +52,22 @@ public class AuthController {
     @ApiResponse(responseCode = "400", description = "Dados inválidos")
     @ApiResponse(responseCode = "401", description = "Credenciais inválidas")
     @PostMapping("/login")
-    public TokenResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public TokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        String ip = extrairIp(httpRequest);
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String chave = "login:" + ip + ":" + email;
+
+        rateLimitService.verificarLimite(
+                chave,
+                5,
+                Duration.ofMinutes(15),
+                "Muitas tentativas de login. Tenta novamente mais tarde."
+        );
+
+        TokenResponse tokens = authService.login(request);
+        // Se o login funcionou, zera as tentativas
+        rateLimitService.limpar(chave);
+        return tokens;
     }
 
     @Operation(summary = "Renovar os tokens",
@@ -47,7 +76,14 @@ public class AuthController {
     @ApiResponse(responseCode = "400", description = "Dados inválidos")
     @ApiResponse(responseCode = "401", description = "Refresh token inválido ou expirado")
     @PostMapping("/refresh")
-    public TokenResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
+    public TokenResponse refresh(@Valid @RequestBody RefreshTokenRequest request, HttpServletRequest httpRequest) {
+        String chave = "refresh:" + extrairIp(httpRequest);
+        rateLimitService.verificarLimite(
+                chave,
+                20,
+                Duration.ofMinutes(1),
+                "Muitas requisições de renovação de token. Aguarda um momento."
+        );
         return authService.refresh(request);
     }
 
@@ -75,5 +111,13 @@ public class AuthController {
     @GetMapping("/me")
     public UsuarioResponse me(@AuthenticationPrincipal AuthenticatedUser user) {
         return authService.buscarPerfil(user.id());
+    }
+
+    private String extrairIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 }
