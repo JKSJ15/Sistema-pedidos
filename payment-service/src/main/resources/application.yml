@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8081}
+  port: ${SERVER_PORT_PAYMENT:8081}
   error:
     include-message: never
     include-stacktrace: never
@@ -14,8 +14,8 @@ spring:
       - optional:file:../.env[.properties]
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
-    username: ${DB_USER:postgres}
-    password: ${DB_PASSWORD:jakson123}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
     show-sql: false
@@ -34,8 +34,8 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASS:${RABBITMQ_PASSWORD:guest}}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASS}
     listener:
       simple:
         # falhou após as tentativas -> vai para a DLQ (não fica em loop infinito)
@@ -64,9 +64,9 @@ app:
 
 springdoc:
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
     path: /swagger-ui.html
     persist-authorization: true
   # os erros são declarados em cada operação
