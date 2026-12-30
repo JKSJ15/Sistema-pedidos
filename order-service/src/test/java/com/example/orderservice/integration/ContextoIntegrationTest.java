@@ -14,6 +14,6 @@ class ContextoIntegrationTest extends AbstractIntegrationTest {
                 "select version from flyway_schema_history_orders "
                         + "where success and type = 'SQL' order by installed_rank", String.class);
 
-        assertThat(versoes).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(versoes).containsExactly("1", "2", "3", "4", "5", "6", "7");
     }
 }

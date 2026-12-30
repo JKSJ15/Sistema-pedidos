@@ -38,6 +38,7 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void criarFilaEspia() {
+        jdbc.update("delete from outbox_events");
         espia = new AnonymousQueue();
         amqpAdmin.declareQueue(espia);
         Binding binding = BindingBuilder.bind(espia).to(ordersExchange).with(RabbitMQConfig.ORDER_CREATED_RK);
@@ -50,7 +51,7 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("registro, login, produto (admin) e POST /orders: 201, baixa de estoque e order.created")
+    @DisplayName("registro, login, produto (admin) e POST /orders: 201, baixa de estoque, outbox e order.created")
     void deveCriarPedidoEPublicarEvento() throws Exception {
         String cliente = registrarELogar(CLIENTE);
         UUID produtoId = criarProduto(10);
@@ -73,6 +74,15 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
         assertThat(contador("pedidos_totais", CLIENTE)).isEqualTo(1);
         assertThat(contador("pedidos_pendentes", CLIENTE)).isEqualTo(1);
 
+        // Garante que o evento foi gravado no outbox na mesma transação
+        Integer noOutbox = jdbc.queryForObject(
+                "select count(*) from outbox_events where routing_key = ?",
+                Integer.class,
+                RabbitMQConfig.ORDER_CREATED_RK
+        );
+        assertThat(noOutbox).isGreaterThanOrEqualTo(1);
+
+        // Aguarda o OutboxPublisherWorker publicar no RabbitMQ
         Message mensagem = await().atMost(LIMITE)
                 .until(() -> rabbitTemplate.receive(espia.getName()), Objects::nonNull);
         JsonNode evento = objectMapper.readTree(mensagem.getBody());
@@ -81,6 +91,16 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
         assertThat(evento.get("usuarioId").asText()).isEqualTo(usuarioId.toString());
         assertThat(evento.get("valorTotal").decimalValue()).isEqualByComparingTo("300.00");
         assertThat(evento.get("metodoPagamento").asText()).isEqualTo("PIX");
+
+        // Confirma que o worker marcou o registro como PUBLISHED após o ACK
+        await().atMost(LIMITE).untilAsserted(() -> {
+            String statusOutbox = jdbc.queryForObject(
+                    "select status from outbox_events where routing_key = ? order by created_at desc limit 1",
+                    String.class,
+                    RabbitMQConfig.ORDER_CREATED_RK
+            );
+            assertThat(statusOutbox).isEqualTo("PUBLISHED");
+        });
     }
 
     @Test
@@ -130,7 +150,7 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("estoque insuficiente: 409, sem pedido, sem baixa e sem evento")
+    @DisplayName("estoque insuficiente: 409, sem pedido, sem baixa, sem outbox e sem evento")
     void deveRejeitarEstoqueInsuficiente() throws Exception {
         String cliente = registrarELogar(CLIENTE);
         UUID produtoId = criarProduto(2);
@@ -143,6 +163,7 @@ class PedidoFluxoIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(estoque(produtoId)).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from orders", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events", Integer.class)).isZero();
         assertThat(rabbitTemplate.receive(espia.getName())).isNull();
     }
 
