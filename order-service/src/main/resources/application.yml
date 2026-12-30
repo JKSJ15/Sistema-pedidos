@@ -6,6 +6,10 @@ server:
     include-binding-errors: never
 
 spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -19,10 +23,10 @@ spring:
           max-attempts: 3
           initial-interval: 1000
           multiplier: 2.0
-  config:
-    import:
-      - optional:file:.env[.properties]
-      - optional:file:../.env[.properties]
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:pedidos_db}
     username: ${DB_USER}
